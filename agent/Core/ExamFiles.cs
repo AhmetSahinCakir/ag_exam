@@ -30,7 +30,7 @@ public enum SubmitProblem
     None,
 
     // The file cannot be submitted at all.
-    NotPka,
+    WrongType,
     Empty,
     TooBig,
 
@@ -71,10 +71,11 @@ public static class SubmissionRules
     /// <param name="lastWriteUtcTicks">When it was last saved.</param>
     /// <param name="examSha256">SHA-256 of the exam file as downloaded ("" if unknown).</param>
     /// <param name="downloadedUtcTicks">When the exam file was downloaded (0 if unknown).</param>
+    /// <param name="kind">The kind of exam: decides which file types can be handed in.</param>
     public static SubmitProblem Check(string fileName, long length, string sha256, long lastWriteUtcTicks,
-        string examSha256, long downloadedUtcTicks)
+        string examSha256, long downloadedUtcTicks, ExamKind? kind = null)
     {
-        if (!fileName.EndsWith(".pka", StringComparison.OrdinalIgnoreCase)) return SubmitProblem.NotPka;
+        if (!(kind ?? ExamKind.Default).Accepts(fileName)) return SubmitProblem.WrongType;
         if (length == 0) return SubmitProblem.Empty;
         if (length > MaxUploadBytes) return SubmitProblem.TooBig;
         // Byte for byte the file the teacher shared: nothing was saved into it.
@@ -89,7 +90,7 @@ public static class SubmissionRules
 
     /// <summary>True when the file must not be uploaded.</summary>
     public static bool Blocks(SubmitProblem problem) =>
-        problem is SubmitProblem.NotPka or SubmitProblem.Empty or SubmitProblem.TooBig;
+        problem is SubmitProblem.WrongType or SubmitProblem.Empty or SubmitProblem.TooBig;
 }
 
 public static class ExamFiles
@@ -120,7 +121,7 @@ public static class ExamFiles
         }
     }
 
-    /// <summary>Reads a file that another program (Packet Tracer) may still have open.</summary>
+    /// <summary>Reads a file that another program (Packet Tracer, VS Code) may still have open.</summary>
     public static byte[] ReadShared(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,

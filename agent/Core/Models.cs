@@ -92,6 +92,22 @@ public sealed class SettingsDto
     [JsonPropertyName("foreground_tolerance_s")] public double ForegroundToleranceS { get; set; } = 5;
     [JsonPropertyName("kill_countdown_s")] public int KillCountdownS { get; set; } = 10;
     [JsonPropertyName("heartbeat_interval_s")] public double HeartbeatIntervalS { get; set; } = 2;
+
+    /// <summary>The kind of exam; absent from servers that only know network exams.</summary>
+    [JsonPropertyName("exam")] public ExamDto? Exam { get; set; }
+}
+
+/// <summary>The kind of exam as the server sends it; read through <see cref="ExamKind"/>.</summary>
+public sealed class ExamDto
+{
+    [JsonPropertyName("type")] public string Type { get; set; } = "";
+    [JsonPropertyName("app")] public string App { get; set; } = "";
+    [JsonPropertyName("app_in")] public string AppIn { get; set; } = "";
+    [JsonPropertyName("extensions")] public List<string> Extensions { get; set; } = new();
+    [JsonPropertyName("file_label")] public string FileLabel { get; set; } = "";
+    [JsonPropertyName("file_name")] public string FileName { get; set; } = "";
+    [JsonPropertyName("wait_hint")] public string WaitHint { get; set; } = "";
+    [JsonPropertyName("open_hint")] public string OpenHint { get; set; } = "";
 }
 
 public sealed class StreamDto

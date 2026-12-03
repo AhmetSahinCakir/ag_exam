@@ -56,6 +56,7 @@ public sealed class ExamController : IDisposable
     private LoginResponse _session;
     private Policy _policy;
     private SettingsDto _settings;
+    private ExamKind _kind;
     private ForegroundSnapshot? _foreground;
     private int _monitors = 1;
     private string _examStateSeen = "";
@@ -99,6 +100,9 @@ public sealed class ExamController : IDisposable
     public string ExamFilePath => _examFilePath;
 
     public bool ExamFileReady => _examFilePath.Length > 0;
+
+    /// <summary>The kind of exam: the program, the file type and the texts shown to the student.</summary>
+    public ExamKind Kind => _kind;
 
     /// <summary>A file can be handed in: during the exam, and (late) after it has ended.</summary>
     public bool CanSubmit => Phase is Phase.Running or Phase.Ended;
@@ -145,6 +149,7 @@ public sealed class ExamController : IDisposable
         _login = login;
         _session = session;
         _settings = session.Settings;
+        _kind = new ExamKind(session.Settings.Exam);
         _ffmpegPath = ffmpeg.FilePath;
         _windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         _policy = BuildPolicy(session.Allowlist);
@@ -234,7 +239,7 @@ public sealed class ExamController : IDisposable
             var session = await _api.LoginAsync(_login, token);
             _api.Token = session.Token;
             _session = session;
-            _settings = session.Settings;
+            ApplySettings(session.Settings);
             _policy = BuildPolicy(session.Allowlist);
             if (SessionProblem.Length > 0)
             {
@@ -343,6 +348,20 @@ public sealed class ExamController : IDisposable
         Notice?.Invoke("Sınav bitti", "Dosyanızı hemen teslim edin. Teslim geç olarak kaydedilecek.", 20);
     }
 
+    /// <summary>
+    /// Settings from the server. The kind of exam can change while the students are waiting
+    /// (it is chosen in the panel before the exam starts): the screen then names the other
+    /// program and file type.
+    /// </summary>
+    private void ApplySettings(SettingsDto settings)
+    {
+        _settings = settings;
+        var kind = new ExamKind(settings.Exam);
+        if (kind.Key == _kind.Key) return;
+        _kind = kind;
+        Changed?.Invoke();
+    }
+
     private async Task RefreshPolicyAsync()
     {
         _policyRefreshing = true;
@@ -350,8 +369,8 @@ public sealed class ExamController : IDisposable
         {
             var config = await _api.GetConfigAsync(_cts.Token);
             _policy = BuildPolicy(config.Allowlist);
-            _settings = config.Settings;
-            LocalLog.Write($"izin listesi güncellendi (sürüm {_policy.Version})");
+            ApplySettings(config.Settings);
+            LocalLog.Write($"izin listesi güncellendi (sürüm {_policy.Version}, sınav türü {_kind.Type})");
         }
         catch (Exception ex) when (ex is ApiException or OperationCanceledException)
         {
@@ -534,15 +553,15 @@ public sealed class ExamController : IDisposable
     // ------------------------------------------------------------------- submit
 
     /// <summary>
-    /// Reads the file the student picked in the "Teslim et" dialog and checks it: is it a
-    /// Packet Tracer file, is it the untouched exam file, was it saved before this exam?
+    /// Reads the file the student picked in the "Teslim et" dialog and checks it: is it a file
+    /// of this exam's type, is it the untouched exam file, was it saved before this exam?
     /// </summary>
     public async Task<SubmitCandidate> InspectSubmissionAsync(string path)
     {
         try
         {
             var info = new FileInfo(path);
-            var early = SubmissionRules.Check(info.Name, info.Length, "", info.LastWriteTimeUtc.Ticks, "", 0);
+            var early = SubmissionRules.Check(info.Name, info.Length, "", info.LastWriteTimeUtc.Ticks, "", 0, _kind);
             if (SubmissionRules.Blocks(early))
             {
                 return new SubmitCandidate(path, Array.Empty<byte>(), "", info.LastWriteTime, early);
@@ -550,7 +569,7 @@ public sealed class ExamController : IDisposable
             var bytes = await Task.Run(() => ExamFiles.ReadShared(path));
             var sha = NetInfo.Sha256Hex(bytes);
             var problem = SubmissionRules.Check(info.Name, bytes.LongLength, sha, info.LastWriteTimeUtc.Ticks,
-                _examSha, _baselineTicks);
+                _examSha, _baselineTicks, _kind);
             return new SubmitCandidate(path, bytes, sha, info.LastWriteTime, problem);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
@@ -570,7 +589,8 @@ public sealed class ExamController : IDisposable
         try
         {
             var response = await _api.SubmitAsync(candidate.Bytes, candidate.Sha256,
-                Path.GetFileName(candidate.Path), candidate.Problem == SubmitProblem.SavedBeforeDownload, _cts.Token);
+                Path.GetFileName(candidate.Path), candidate.Problem == SubmitProblem.SavedBeforeDownload,
+                _kind.ExtensionOf(candidate.Path), _cts.Token);
             RememberSubmitted(response.Sha256);
             LocalLog.Write($"teslim edildi: {candidate.Path} -> {response.Filename}");
 

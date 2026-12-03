@@ -1,9 +1,10 @@
 # Sınav İzleme Sistemi
 
-Cisco Packet Tracer ile yapılan sınavlar için, internet gerektirmeyen bir izleme sistemi.
+Cisco Packet Tracer (ağ) ve Visual Studio Code (Python) ile yapılan sınavlar için, internet
+gerektirmeyen bir izleme sistemi.
 
 - Öğrencilerin ekranını canlı gösterir; isterseniz kaydeder.
-- Sınav sırasında Packet Tracer dışındaki programları kapatır ve bildirir.
+- Sınav sırasında sınavın programı dışındaki programları kapatır ve bildirir.
 - Sınav dosyasını öğrencilere verir, teslim edilen dosyaları toplar.
 
 ## Kılavuzlar
@@ -21,7 +22,7 @@ Cisco Packet Tracer ile yapılan sınavlar için, internet gerektirmeyen bir izl
    Sistemi** simgesi gelir.
 2. Aynı sayfadaki **`SinavAjan-Kurulum.exe`** dosyasını öğrencilere gönderin. Onların
    masaüstüne **Sınav Ajanı** simgesi gelir.
-3. Sınav günü: simgeye çift tıklayın, klasörü ve sınav dosyasını seçin, öğrenciler giriş
-   yapsın, **Sınavı başlat**'a basın.
+3. Sınav günü: simgeye çift tıklayın, sınav türünü (**Cisco** ya da **Python**), klasörü ve
+   sınav dosyasını seçin, öğrenciler giriş yapsın, **Sınavı başlat**'a basın.
 
 Ayrıntılar: [kullanım kılavuzu](docs/KURULUM.md).

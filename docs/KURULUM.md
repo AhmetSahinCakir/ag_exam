@@ -6,8 +6,15 @@ Sınavdan önce yapılacak deneme: [PROVA.md](PROVA.md).
 ## Sistem ne yapar?
 
 - Öğrencilerin ekranını canlı gösterir; isterseniz kaydeder.
-- Sınav sırasında Packet Tracer dışındaki programları kapatır ve size bildirir.
+- Sınav sırasında sınavın programı dışındaki programları kapatır ve size bildirir.
 - Sınav dosyasını öğrencilere verir, teslim edilen dosyaları toplar.
+
+İki tür sınav yapılabilir; türü panelde tek tıkla seçersiniz:
+
+| Sınav türü | Sınavda açık kalan program | Sınav dosyası ve teslim |
+|---|---|---|
+| **Cisco** (ağ sınavı) | Cisco Packet Tracer | `.pka` |
+| **Python** | Visual Studio Code | `.py` ya da `.ipynb` |
 
 İnternet gerekmez. Her sınıf kendi modemi ve kendi bilgisayarıyla çalışır.
 
@@ -49,12 +56,18 @@ Bilgisayarınızı sınıf modemine bağlayın ve masaüstündeki **Sınav İzle
 
 ### 2. Sınavı hazırlayın
 
-Panelin üstündeki üç adımı sırayla yapın:
+Panelin üstündeki satırda önce **Sınav türü**nü seçin: **Cisco** ya da **Python**. Sınavın
+programı, dosya türü ve o tür için daha önce yaptığınız ayarlar kendiliğinden gelir; başka bir
+ayar yapmanız gerekmez. Seçiminiz sonraki sınavlarda da kalır. Tür yalnızca sınav başlamadan
+önce değiştirilebilir.
+
+Sonra yanındaki üç adımı sırayla yapın:
 
 1. **Sınav klasörü → Klasör seç.** Bu sınavın dosyalarının duracağı klasörü seçin. İçinde üç
    klasör açılır: **Kayıtlar** (ekran kayıtları), **Teslimler** (teslim edilen dosyalar),
    **Uyarılar** (her öğrencinin kayıt dosyası). Her sınav için ayrı bir klasör seçin.
-2. **Sınav dosyası → Dosya seç.** Öğrencilere verilecek `.pka` dosyası.
+2. **Sınav dosyası → Dosya seç.** Öğrencilere verilecek dosya: ağ sınavında `.pka`, Python
+   sınavında `.py` ya da `.ipynb`. Öteki türün dosyası kabul edilmez.
 3. **Öğrenci listesi → Dosya seç.** İsteğe bağlıdır. Açılan pencere dosyanın nasıl olması
    gerektiğini gösterir (aşağıya bakın); oradaki **Dosya seç** ile listeyi yükleyin. Listeyi
    yüklediğiniz anda bütün öğrenciler siyah ekranlı kutular olarak ve sağdaki listede
@@ -65,7 +78,11 @@ Panelin üstündeki üç adımı sırayla yapın:
 Öğrenciler modeme bağlanıp programı açar ve giriş yapar. Her öğrencinin ekranı solda, adı
 sağdaki listede görünür (ekranın gelmesi 10 saniye kadar sürebilir). Liste yüklediyseniz giriş yapan öğrencinin siyah kutusu canlı
 ekrana döner ve öne geçer; kimin eksik olduğunu kalan siyah kutulardan görürsünüz. Bu sırada
-hiçbir program kapatılmaz; öğrenciler Packet Tracer'ı açıp hesaplarına giriş yapsın.
+hiçbir program kapatılmaz. Öğrenciler sınavın programını şimdi açsın: ağ sınavında Packet
+Tracer'ı açıp hesaplarına giriş yapsınlar, Python sınavında Visual Studio Code'u açsınlar.
+
+Python sınavı için öğrencide **Sınav Ajanı 1.0.5 ya da sonrası** kurulu olmalıdır. Eski
+sürümle giriş yapılamaz: öğrenciye yeni sürümü kurması söylenir, size de bir uyarı düşer.
 
 ### 4. Sınavı başlatın
 
@@ -107,9 +124,9 @@ kendiliğinden açılmaz ya da inmez; dosyayı öğrenci istediği yere kendisi 
   **Tümünü görüldü yap**.
 - Bir ekrana tıklayınca büyür. Sağında yalnızca o öğrencinin **uyarıları** görünür; giriş,
   pencere geçişi gibi öteki kayıtlar altındaki **Diğer kayıtlar** başlığına basınca açılır.
-- Öğrencinin Packet Tracer pencereleri arasında geçiş yapması (Alt+Tab) ve masaüstüne
-  bakması uyarı sayılmaz; yalnızca “Diğer kayıtlar”a yazılır. Öne başka bir pencere gelirse
-  uyarı çıkar.
+- Öğrencinin sınav programının (Packet Tracer ya da VS Code) pencereleri arasında geçiş
+  yapması (Alt+Tab) ve masaüstüne bakması uyarı sayılmaz; yalnızca “Diğer kayıtlar”a yazılır.
+  Öne başka bir pencere gelirse uyarı çıkar.
 - **Ekran boyutu:** üst satırdaki **− / +** ile ekranları büyütüp küçültün; **Sığdır**
   hepsini ekrana sığdırır.
 - **Listenin genişliği:** listenin sol kenarını fareyle tutup sürükleyin; kenara çift
@@ -127,9 +144,13 @@ kendiliğinden açılmaz ya da inmez; dosyayı öğrenci istediği yere kendisi 
 - **Otomatik teslim yoktur.** Dosyayı yalnızca öğrencinin kendisi teslim eder.
 - Öğrenci indirdiği sınav dosyasını hiç değiştirmeden ya da eski bir dosyayı teslim etmeye
   çalışırsa önce kendisi uyarılır; yine de teslim ederse size uyarı düşer.
+- Her öğrenci **tek dosya** teslim eder: ağ sınavında `.pka`, Python sınavında `.py` ya da
+  `.ipynb`. Başka türde bir dosya teslim edilemez.
 - Elden aldığınız bir dosyayı *Teslimler* klasörüne kendiniz koyabilirsiniz. Dosyanın adı
-  öğrencinin numarasıyla başlamalıdır (ör. `2021000001_ali.pka`); öğrenci “Teslim etti” olur.
-- Sistem dosyanın içini değerlendiremez; çözümü görmek için dosyayı Packet Tracer'da açın.
+  öğrencinin numarasıyla başlamalıdır (ör. `2021000001_ali.pka`, Python sınavında
+  `2021000001_ali.py`); öğrenci “Teslim etti” olur.
+- Sistem dosyanın içini değerlendiremez; çözümü görmek için dosyayı kendi programında
+  (Packet Tracer ya da VS Code) açın.
 
 ### 7. Sınavı bitirin
 
@@ -159,7 +180,7 @@ Her şey seçtiğiniz sınav klasöründedir (**Sınav klasörünü aç** düğm
 
 | Klasör / dosya | İçinde ne var |
 |---|---|
-| **Teslimler** | Teslim edilen dosyalar: `numara_AdSoyad.pka`. `index.csv` dosyası kimin ne zaman teslim ettiğini ve geç teslimleri listeler. |
+| **Teslimler** | Teslim edilen dosyalar: `numara_AdSoyad.pka` (Python sınavında `.py` ya da `.ipynb`). `index.csv` dosyası kimin ne zaman teslim ettiğini ve geç teslimleri listeler. |
 | **Kayıtlar** | Her öğrencinin ekran kaydı, numarası ve adıyla adlandırılmış klasörlerde (ör. `2021000001_AliVeli`). Video oynatıcıyla (ör. VLC) açılır. |
 | **Uyarılar** | Her öğrenci için bir dosya (ör. `2021000001_AliVeli.csv`); Excel'de açılır. En üstte öğrencinin bilgileri (numara, ad soyad, bilgisayar adı, IP ve MAC adresi, teslim durumu), altında o öğrencinin **bütün kayıtları** vardır: uyarılar ve giriş, pencere geçişi gibi öteki kayıtlar. |
 | `olay-kaydi.csv` | Sınav boyunca olan her şeyin saatli dökümü; Excel'de açılır. |
@@ -216,33 +237,45 @@ gelmeyecek bir öğrenciyi, giriş yapmadıysa, satırını açıp **Listeden ç
 
 Panelde **Diğer → Ayarlar**:
 
-- **İzin verilen programlar:** Sınavda Packet Tracer dışında bir programa da izin vermek
-  için **+ Program ekle**'ye basın. Açılan listede sık kullanılan programlar (tarayıcılar,
-  Visual Studio Code, PuTTY…) ve bilgisayarınızda kurulu programlar görünür; üstteki kutuya
-  adını yazarak arayın ve yanındaki **Ekle**'ye basın. Listede olmayan bir programı dosya
-  adını yazarak (ör. `putty.exe`) ya da **Bilgisayardan seç** ile ekleyin. Sınav sürerken
-  de eklenebilir; hemen geçerli olur.
+- **Sınav türü:** **Ağ sınavı** (Cisco Packet Tracer, `.pka`) ya da **Python sınavı**
+  (Visual Studio Code, `.py` / `.ipynb`). Panelin üstündeki **Cisco / Python** seçimiyle
+  aynıdır. Altındaki üç bölümün (**İzin verilen programlar**, **Ekran görüntüsü**,
+  **Uyarılar**) başlığında seçili türün adı yazar: bu ayarlar **her tür için ayrı tutulur.**
+  Bir türde yaptığınız değişiklik ötekini etkilemez; türü seçtiğinizde o türün ayarları
+  geri gelir.
+- **İzin verilen programlar:** Sınavın programı (Packet Tracer ya da Visual Studio Code) her
+  zaman izinlidir. Başka bir programa da izin vermek için **+ Program ekle**'ye basın. Açılan
+  listede sık kullanılan programlar (tarayıcılar, PuTTY, Thonny…) ve bilgisayarınızda kurulu
+  programlar görünür; üstteki kutuya adını yazarak arayın ve yanındaki **Ekle**'ye basın.
+  Listede olmayan bir programı dosya adını yazarak (ör. `putty.exe`) ya da **Bilgisayardan
+  seç** ile ekleyin. Sınav sürerken de eklenebilir; hemen geçerli olur.
+  - Python sınavında Python'u ayrıca eklemeniz gerekmez: programlar VS Code'un içindeki
+    terminalde çalışır. Yalnızca kendi penceresini açan (grafik çizen, pencereli) programlar
+    yazılacaksa listeden **Python (pencere açan programlar)**'ı ekleyin.
+- **Ekran görüntüsü:** **Düşük** (540p), **Normal** (720p) ya da **Yüksek** (900p).
+  Görüntüler takılıyorsa **Düşük**'ü seçin. Kalite arttıkça kayıtlar daha çok yer tutar
+  (“Sınavdan sonra” bölümündeki tabloya bakın). Değişiklik, öğrencinin bir sonraki
+  girişinde geçerli olur.
+- **Uyarılar:** Öğrenci başka bir pencereye geçince kaç saniye sonra uyarı verileceği ve
+  sınav başlayınca izin verilmeyen programların kaç saniye sonra kapatılacağı.
 - **Görünüm:**
   - **Tema:** **Koyu** ya da **Açık** (göz yormayan kırık beyaz). Seçtiğiniz an önizlenir.
   - **Yazı boyutu:** ekranların altındaki ve listedeki adlar **Küçük**, **Normal** ya da
     **Büyük** yazılır. Adlar sığmıyorsa **Küçük**'ü seçin.
   - **Öğrencilerin gösterimi:** **ad soyad**, **numara** ya da **ikisi birlikte**.
-- **Ekran görüntüsü:** **Düşük** (540p), **Normal** (720p) ya da **Yüksek** (900p).
-  Görüntüler takılıyorsa **Düşük**'ü seçin. Kalite arttıkça kayıtlar daha çok yer tutar
-  (“Sınavdan sonra” bölümündeki tabloya bakın). Değişiklik, öğrencinin bir sonraki
-  girişinde geçerli olur.
-- **Uyarılar ve süreler:** Başka pencereye geçince kaç saniye sonra uyarı verileceği,
-  sınav başlayınca programların kaç saniye sonra kapatılacağı gibi süreler.
+- **Bağlantı ve kapanış:** Bağlantısı kesilen öğrencinin kaç saniye sonra “bağlantı yok”
+  görüneceği ve öğrenciler bağlıyken panel kapanırsa sistemin kaç dakika bekleyeceği.
 - **Öğrenciye gösterilen bilgilendirme:** Öğrencinin giriş yapmadan önce gördüğü yazı.
 
-**Varsayılanlara dön** bütün ayarları ilk hâline getirir.
+**Varsayılanlara dön** genel ayarları ve seçili sınav türünün ayarlarını ilk hâline getirir;
+öteki türün ayarlarına dokunmaz. Değişiklikler **Kaydet**'e basınca geçerli olur.
 
 ## Uyarılar ne demek?
 
 | Uyarı | Anlamı |
 |---|---|
 | … kapatıldı | Öğrenci izin verilmeyen bir program açtı; program kapatıldı. |
-| Packet Tracer dışında bir pencere önde | Öğrenci 5 saniyeden uzun süre başka bir pencereye baktı. |
+| Packet Tracer (ya da VS Code) dışında bir pencere önde | Öğrenci 5 saniyeden uzun süre başka bir pencereye baktı. |
 | Başka bir masaüstüne geçti | Öğrenci Windows'un ikinci masaüstüne geçti. |
 | Monitör sayısı: 2 | İkinci bir ekran takılı. |
 | Bağlantı … kesik kaldı | Öğrencinin bağlantısı 1 dakikadan uzun süre koptu (Wi-Fi kapandı ya da bilgisayar uyudu). Bağlantı koptuğu sürece kutu kırmızıdır. |
@@ -255,12 +288,14 @@ Panelde **Diğer → Ayarlar**:
 | Geç teslim | Dosya sınav bittikten sonra teslim edildi. |
 | Teslim dosyası klasörde bulunamıyor | Teslim edilen dosya *Teslimler* klasöründen silinmiş ya da taşınmış. |
 | Sınav süresi doldu | Verdiğiniz süre bitti; sınav sürüyor, bitirmek size kalmış. |
+| Sınav Ajanı sürümü eski | Öğrencinin programı bu sınav türü için eski (Python sınavı 1.0.5 ya da sonrasını ister). Öğrenci yeni kurulum dosyasını kurup yeniden giriş yapmalıdır. |
 
 **Uyarı sayılmayanlar** (yalnızca öğrencinin kayıt dosyasına ve “Diğer kayıtlar”a yazılır):
 
 - Sınav başlarken açık olan programların kapatılması. Uyarı, yalnızca sınav sırasında
   açılan program için çıkar.
-- Packet Tracer pencereleri arasında geçiş (Alt+Tab) ve masaüstüne bakmak.
+- Sınav programının (Packet Tracer ya da VS Code) pencereleri arasında geçiş (Alt+Tab) ve
+  masaüstüne bakmak.
 - 1 dakikadan kısa bağlantı kesintileri.
 - Aynı pencerenin önde kalmayı sürdürmesi: bunun için tek uyarı çıkar. **Görüldü yap**'a
   bastıktan sonra pencere hâlâ öndeyse yeniden uyarılırsınız.

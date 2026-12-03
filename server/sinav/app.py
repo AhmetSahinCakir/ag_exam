@@ -335,7 +335,7 @@ def create_app(cfg: Config) -> FastAPI:
 
     @app.get("/api/config")
     async def api_config(_: Student = Depends(current_student)) -> dict[str, Any]:
-        return {"allowlist": cfg.policy.to_agent(), "settings": store.agent_settings()}
+        return {"allowlist": store.agent_policy(), "settings": store.agent_settings()}
 
     @app.get("/api/exam-file")
     async def api_exam_file(_: Student = Depends(current_student)) -> Response:
@@ -345,7 +345,7 @@ def create_app(cfg: Config) -> FastAPI:
             raise ApiError(409, "Sınav sona erdi.")
         if not store.exam_file or not store.exam_file_path.exists():
             raise ApiError(404, "Sınav dosyası sunucuda bulunamadı.")
-        return FileResponse(store.exam_file_path, filename="sinav.pka",
+        return FileResponse(store.exam_file_path, filename=store.exam_file_path.name,
                             media_type="application/octet-stream", headers=NO_STORE)
 
     @app.post("/api/submit")
@@ -484,6 +484,15 @@ def create_app(cfg: Config) -> FastAPI:
     @app.post("/panel/api/settings", dependencies=[Depends(local_only)])
     async def panel_save_settings(request: Request) -> dict[str, Any]:
         return store.set_user_settings(await json_body(request))
+
+    @app.post("/panel/api/exam-type", dependencies=[Depends(local_only)])
+    async def panel_exam_type(request: Request) -> dict[str, Any]:
+        """“Sınav türü”: network exam (Packet Tracer) or Python exam (VS Code), with one choice."""
+        body = await json_body(request)
+        had = store.exam_file["name"] if store.exam_file else ""
+        kind = store.set_exam_type(body.get("type"))
+        # A chosen exam file of the other kind does not fit any more; the panel says so.
+        return {"type": kind, "removed_file": had if had and store.exam_file is None else ""}
 
     @app.post("/panel/api/exam-file", dependencies=[Depends(local_only)])
     async def panel_exam_file(request: Request) -> dict[str, Any]:

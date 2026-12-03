@@ -15,6 +15,12 @@ DEFAULT_ALLOW = [
     "C:\\Program Files (x86)\\Cisco Packet Tracer*\\",
 ]
 
+# What is always allowed in a Python exam: Visual Studio Code, wherever it is installed (for one
+# person under AppData, for everybody under Program Files).
+DEFAULT_ALLOW_PYTHON = [
+    "**\\Code.exe",
+]
+
 DEFAULT_WINDOWS_KILL = [
     "notepad.exe",
     "mspaint.exe",
@@ -36,6 +42,9 @@ class Policy:
     """Application-control policy sent to agents (the "allowlist")."""
 
     patterns: list[str] = field(default_factory=lambda: list(DEFAULT_ALLOW))
+    # The same list for a Python exam. Kept beside the policy; usersettings.apply puts the list
+    # of the chosen kind of exam into "patterns", and only that one is sent to the agents.
+    python_patterns: list[str] = field(default_factory=lambda: list(DEFAULT_ALLOW_PYTHON))
     windows_kill: list[str] = field(default_factory=lambda: list(DEFAULT_WINDOWS_KILL))
     never_kill: list[str] = field(default_factory=list)
     app_windows_only: bool = True
@@ -148,6 +157,7 @@ def parse_policy(raw: dict[str, Any]) -> Policy:
     thresholds = _section(raw, "esikler")
     return Policy(
         patterns=_str_list(raw, "izin_listesi", DEFAULT_ALLOW),
+        python_patterns=_str_list(raw, "python_izin_listesi", DEFAULT_ALLOW_PYTHON),
         windows_kill=_str_list(raw, "windows_altinda_kapatilacaklar", DEFAULT_WINDOWS_KILL),
         never_kill=_str_list(raw, "kapatma_disi", []),
         app_windows_only=bool(raw.get("sadece_uygulama_pencereleri", True)),

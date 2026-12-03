@@ -71,11 +71,11 @@ class Env:
     # ---- helpers -------------------------------------------------------
 
     def login(self, numara="2021000001", ad="Ali", soyad="Veli", ip="192.168.1.50",
-              mac="AA:BB:CC:00:00:01", hostname="PC-01", expect=200):
+              mac="AA:BB:CC:00:00:01", hostname="PC-01", expect=200, agent_version="test"):
         client = self.student(ip)
         response = client.post("/api/login", json={
             "numara": numara, "ad": ad, "soyad": soyad, "hostname": hostname, "mac": mac,
-            "agent_version": "test",
+            "agent_version": agent_version,
         })
         assert response.status_code == expect, response.text
         if expect == 200:

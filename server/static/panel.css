@@ -267,11 +267,19 @@ a.button.link:hover { background: none; color: var(--strong); }
 }
 .step.done .step-n { background: var(--ok-bg); color: var(--ok); }
 .step-text { flex: 1; min-width: 0; }
-.step-title { font-weight: 600; }
+.step-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .optional { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 4px; }
 .step-sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Uzun klasör yolunun SONU görünsün: taşan kısım soldan kesilir. */
 .step-sub.path { direction: rtl; text-align: left; }
+/* Sınav türü: adımların solunda, küçük başlığıyla; yan yana iki düğme, seçili olan dolu görünür. */
+.kind-pick { display: flex; flex-direction: column; gap: 5px; flex: none; padding-right: 4px; }
+.kind-pick .bar-label { font-size: 11px; line-height: 1.2; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.seg { display: inline-flex; flex: none; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; height: 32px; padding: 0 12px; color: var(--muted); }
+.seg button + button { border-left: 1px solid var(--line-strong); }
+.seg button[aria-pressed="true"] { background: var(--chip); color: var(--strong); font-weight: 600; }
+.seg button:disabled { cursor: default; }
 #btnStart { margin-left: auto; }
 .scheduled { margin-left: auto; display: flex; align-items: center; gap: 12px; font-weight: 600; white-space: nowrap; }
 
@@ -547,7 +555,28 @@ button.compact { height: 28px; padding: 0 10px; font-size: 13px; border-radius: 
 .settings-body { overflow: auto; padding-right: 22px; min-height: 0; }
 .settings-body section { padding: 16px 0 18px; border-bottom: 1px solid var(--line); }
 .settings-body section:last-child { border-bottom: 0; padding-bottom: 4px; }
-.settings-body h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.settings-body h3 { margin: 0; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+/* Bu bölümdeki ayarlar yalnızca adı yazan sınav türüne aittir. */
+.settings-body h3 .scope {
+  font-size: 11px; font-weight: 600; color: var(--muted); padding: 2px 8px;
+  border: 1px solid var(--line-strong); border-radius: 10px; white-space: nowrap;
+}
+.settings-body h3 .scope:empty { display: none; }
+/* Sınav türü: iki büyük seçenek; seçili olan çerçevesiyle belli olur. */
+.kind-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.dialog .kind-card {
+  display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; cursor: pointer;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--text);
+}
+.dialog .kind-card input { margin-top: 2px; flex: none; }
+.dialog .kind-card.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.dialog .kind-card.locked { cursor: default; }
+.dialog .kind-card.locked:not(.selected) { color: var(--faint); border-color: var(--line); }
+.kind-card .kind-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kind-card .kind-title { font-size: 14px; font-weight: 600; }
+.kind-card .kind-sub { font-size: 12px; color: var(--muted); }
+.dialog .kind-card.locked:not(.selected) .kind-sub { color: var(--faint); }
+@media (max-width: 520px) { .kind-cards { grid-template-columns: 1fr; } }
 .settings-body .inline-field { margin-top: 6px; }
 .settings-body .inline-field input[type="text"] { flex: 1; width: auto; min-width: 0; }
 .chips { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }

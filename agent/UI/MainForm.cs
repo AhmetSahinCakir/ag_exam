@@ -31,6 +31,7 @@ public sealed class MainForm : Form
     private bool _searching;
     private string _panelLayoutKey = "";
     private string _panelStage = "";
+    private string _waitingKind = "";   // the kind of exam the waiting screen was built for
 
     // Controls that are refreshed while a screen is shown.
     private StatusLabel? _statusLabel;
@@ -479,6 +480,11 @@ public sealed class MainForm : Form
                     break;
             }
         }
+        else if (phase == Phase.Waiting && _waitingKind != _controller.Kind.Key)
+        {
+            // The kind of exam was chosen in the panel after this student had logged in.
+            ShowWaiting();
+        }
         UpdateDynamic();
     }
 
@@ -491,8 +497,10 @@ public sealed class MainForm : Form
         _infoGap = 14;
         _statusLabel = AddStatus(20);
         _noteLabel = AddNote("", 12, Theme.Bad);
-        AddNote("Bu sırada Packet Tracer'ı açıp Cisco hesabınızla giriş yapın ve “Keep me logged in” seçeneğini " +
-                "işaretleyin. Sınav başladığında tarayıcılar ve izin verilmeyen diğer programlar kapatılır; " +
+        var kind = _controller!.Kind;
+        _waitingKind = kind.Key;
+        AddNote((kind.WaitHint.Length > 0 ? kind.WaitHint + " " : "") +
+                "Sınav başladığında tarayıcılar ve izin verilmeyen diğer programlar kapatılır; " +
                 "kaydetmediğiniz işleri şimdi kaydedin.", 12);
         AddNote("Bu pencereyi kapatmayın.", 0);
     }
@@ -513,7 +521,7 @@ public sealed class MainForm : Form
 
     /// <summary>
     /// During the exam the window becomes a small panel at the right edge of the screen. It is an
-    /// ordinary window: it does not stay above Packet Tracer and never pushes itself to the front;
+    /// ordinary window: it does not stay above the exam's program and never pushes itself to the front;
     /// the student opens it from the taskbar when needed. It can be moved or minimised.
     /// </summary>
     private void ShowExamPanel()
@@ -531,7 +539,8 @@ public sealed class MainForm : Form
 
     private static string PanelStage(ExamController controller) =>
         (controller.Phase == Phase.Ended ? "ended|" : "") +
-        (controller.ExamFileReady ? "ready|" + controller.ExamFilePath : "download");
+        (controller.ExamFileReady ? "ready|" + controller.ExamFilePath : "download") +
+        "|" + controller.Kind.Key;
 
     /// <summary>
     /// The panel shows only what the student does next: first "download the exam file" (to a
@@ -575,7 +584,7 @@ public sealed class MainForm : Form
             _downloadButton = AddSecondary(_downloadButtonText, 12, 34);
 
             AddNote($"İndirilen dosya: {Path.GetFileName(controller.ExamFilePath)}", 4);
-            AddNote("Bitirince Packet Tracer'da Ctrl+S ile kaydedin, “Teslim et”e basıp dosyanızı seçin.", 10);
+            AddNote($"Bitirince {controller.Kind.AppIn} Ctrl+S ile kaydedin, “Teslim et”e basıp dosyanızı seçin.", 10);
         }
         if (_downloadButton != null) _downloadButton.Click += async (_, _) => await DownloadClickedAsync();
         _noteLabel = AddNote("", 0, Theme.Bad);
@@ -687,13 +696,14 @@ public sealed class MainForm : Form
         var controller = _controller;
         if (controller == null || controller.Downloading) return;
 
+        var kind = controller.Kind;
         string target;
         using (var dialog = new SaveFileDialog
                {
                    Title = "Sınav dosyasını kaydet",
-                   FileName = "sinav.pka",
-                   Filter = "Packet Tracer etkinliği (*.pka)|*.pka",
-                   DefaultExt = "pka",
+                   FileName = kind.FileName,
+                   Filter = kind.DialogFilter,
+                   DefaultExt = kind.DefaultExtension,
                    AddExtension = true,
                    OverwritePrompt = true,
                    InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
@@ -715,8 +725,8 @@ public sealed class MainForm : Form
             MessageDialog.Show(this, DialogTone.Error, "Sınav dosyası indirilemedi", error);
             return;
         }
-        ToastForm.ShowNotice("Sınav dosyası indirildi", "Packet Tracer'da File → Open ile açabilirsiniz.",
-            ToastTone.Info);
+        ToastForm.ShowNotice("Sınav dosyası indirildi",
+            kind.OpenHint.Length > 0 ? kind.OpenHint : Path.GetFileName(target), ToastTone.Info);
     }
 
     /// <summary>
@@ -728,11 +738,12 @@ public sealed class MainForm : Form
         var controller = _controller;
         if (controller == null || controller.Submitting) return;
 
+        var kind = controller.Kind;
         string path;
         using (var dialog = new OpenFileDialog
                {
                    Title = "Teslim edilecek dosyayı seçin",
-                   Filter = "Packet Tracer etkinliği (*.pka)|*.pka",
+                   Filter = kind.DialogFilter,
                    CheckFileExists = true,
                    Multiselect = false,
                })
@@ -758,8 +769,8 @@ public sealed class MainForm : Form
             ? candidate.Error
             : candidate.Problem switch
             {
-                SubmitProblem.NotPka => $"“{name}” bir Packet Tracer dosyası değil. Yalnızca .pka uzantılı dosya " +
-                                        "teslim edilebilir.",
+                SubmitProblem.WrongType => $"“{name}” bu sınavın dosya türünde değil. Yalnızca " +
+                                           $"{kind.ExtensionText} uzantılı dosya teslim edilebilir.",
                 SubmitProblem.Empty => $"“{name}” boş bir dosya. Doğru dosyayı seçtiğinizden emin olun.",
                 SubmitProblem.TooBig => $"“{name}” çok büyük (en fazla 50 MB). Doğru dosyayı seçtiğinizden emin olun.",
                 _ => "",
@@ -777,7 +788,7 @@ public sealed class MainForm : Form
             SubmitProblem.SameAsExamFile => MessageDialog.Confirm(this, DialogTone.Warning,
                 "Dosyada değişiklik yok",
                 $"“{name}” indirdiğiniz sınav dosyasının aynısı; içine hiçbir değişiklik kaydedilmemiş.\n\n" +
-                "Packet Tracer'da Ctrl+S ile kaydettiğinizden ve doğru dosyayı seçtiğinizden emin olun.",
+                $"{kind.AppIn} Ctrl+S ile kaydettiğinizden ve doğru dosyayı seçtiğinizden emin olun.",
                 "Yine de teslim et", recommendCancel: true),
             SubmitProblem.SavedBeforeDownload => MessageDialog.Confirm(this, DialogTone.Warning,
                 "Yanlış dosya olabilir",

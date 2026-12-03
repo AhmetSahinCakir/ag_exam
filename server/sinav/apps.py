@@ -2,8 +2,8 @@
 
 Two sources:
 
-* a short list of programs that are commonly allowed next to Packet Tracer (a browser, an
-  editor, a terminal ...), known by their file names;
+* a short list of programs that are commonly allowed next to the program of the exam (a
+  browser, an editor, a terminal ...), known by their file names;
 * the programs installed on this computer (the Start menu shortcuts), with their own icons, so
   that a program can be found by typing a part of its name.
 
@@ -30,6 +30,10 @@ CATALOG: list[dict[str, Any]] = [
     {"name": "Visual Studio", "exe": ["devenv.exe"], "kind": "code"},
     {"name": "Notepad++", "exe": ["notepad++.exe"], "kind": "code"},
     {"name": "PyCharm", "exe": ["pycharm64.exe"], "kind": "code"},
+    {"name": "Thonny", "exe": ["thonny.exe"], "kind": "code"},
+    # Python itself needs no entry while it runs in the editor's terminal; only a script that
+    # opens a window of its own (a drawing, a form) is a "program with a window".
+    {"name": "Python (pencere açan programlar)", "exe": ["python.exe", "pythonw.exe"], "kind": "code"},
     {"name": "Not Defteri", "exe": ["notepad.exe"], "kind": "text"},
     {"name": "Hesap Makinesi", "exe": ["CalculatorApp.exe", "calc.exe"], "kind": "tool"},
     {"name": "Komut İstemi", "exe": ["cmd.exe"], "kind": "terminal"},

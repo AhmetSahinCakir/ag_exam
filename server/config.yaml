@@ -69,11 +69,21 @@ mediamtx:
 #
 # Ajanın kendisi, ffmpeg.exe ve Windows klasörü (C:\Windows\) ayrıca yazılmaz;
 # bunlar her zaman izinlidir.
+#
+# Panelde seçilen sınav türüne göre iki listeden biri geçerli olur. Panelden
+# ("Diğer → Ayarlar") eklenen programlar bu listelerin üstüne eklenir.
+#
+# Ağ sınavı (Cisco Packet Tracer):
 izin_listesi:
   - 'C:\Program Files\Cisco Packet Tracer*\'
   - 'C:\Program Files (x86)\Cisco Packet Tracer*\'
   # Ek izinli program örneği (ör. ekran okuyucu):
   # - 'C:\Program Files (x86)\NVDA\'
+
+# Python sınavı (Visual Studio Code). Code.exe, nereye kurulmuş olursa olsun
+# izinlidir; Python'un kendisi pencere açmadığı için ayrıca yazılmaz.
+python_izin_listesi:
+  - '**\Code.exe'
 
 # C:\Windows\ altındaki programlar normalde ASLA kapatılmaz; yalnızca 5 saniyeden
 # uzun süre öndeyse panelde uyarı çıkar. Aşağıdaki dosya adları bu kuralın

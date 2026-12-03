@@ -153,6 +153,17 @@ class SimAgent(threading.Thread):
                 self.ffmpeg.terminate()
             self.done.set()
 
+    def apply_exam(self, settings: dict) -> None:
+        """The kind of exam the server runs: which file is handed in, which program is in front."""
+        exam = settings.get("exam") or {}
+        self.file_name = exam.get("file_name") or "sinav.pka"
+        if exam.get("type") == "python":
+            self.foreground = ("Code.exe", r"C:\Program Files\Microsoft VS Code\Code.exe",
+                               f"{self.file_name} - Visual Studio Code")
+        else:
+            self.foreground = ("PacketTracer.exe", r"C:\Program Files\Cisco Packet Tracer 8.2.2\bin\PacketTracer.exe",
+                               f"Cisco Packet Tracer - {self.file_name}")
+
     def _run(self) -> None:
         login = self.api.call("POST", "/api/login", {
             "numara": self.numara, "ad": self.ad, "soyad": self.soyad,
@@ -162,6 +173,8 @@ class SimAgent(threading.Thread):
             "agent_version": "sim-1.0",
         })
         self.api.token = login["token"]
+        self.apply_exam(login.get("settings") or {})
+        config_version = login.get("allowlist_version", "")
         self.log(f"giriş yapıldı; durum {login['exam_state']}, yayın {login['stream']['url']}")
         if self.args.stream:
             self.start_stream(login["stream"])
@@ -173,11 +186,17 @@ class SimAgent(threading.Thread):
         while True:
             alive = self.ffmpeg is not None and self.ffmpeg.poll() is None
             hb = self.api.call("POST", "/api/heartbeat", {
-                "fg_process": "PacketTracer.exe",
-                "fg_path": r"C:\Program Files\Cisco Packet Tracer 8.2.2\bin\PacketTracer.exe",
-                "fg_title": "Cisco Packet Tracer - sinav.pka",
+                "fg_process": self.foreground[0],
+                "fg_path": self.foreground[1],
+                "fg_title": self.foreground[2],
                 "monitors": 1, "ffmpeg_alive": alive, "exam_state_seen": seen,
             })
+            if hb.get("allowlist_version") and hb["allowlist_version"] != config_version:
+                # Like the real agent: the allowlist or the kind of exam changed in the panel.
+                config = self.api.call("GET", "/api/config")
+                config_version = config["allowlist"]["version"]
+                self.apply_exam(config.get("settings") or {})
+                self.log(f"ayarlar yenilendi; teslim dosyası {self.file_name}")
             state = hb["exam_state"]
             if state != seen:
                 self.log(f"sınav durumu: {state}")
@@ -209,7 +228,7 @@ class SimAgent(threading.Thread):
                 content = self.exam_bytes or b""
                 if not self.args.submit_unchanged:
                     content += f"\ncozum-{self.numara}".encode()
-                result = self.api.submit("sinav.pka", content)
+                result = self.api.submit(self.file_name, content)
                 self.log(f"teslim edildi: {result['filename']} sha256={result['sha256'][:16]}…")
                 submitted = True
                 return
@@ -234,7 +253,7 @@ class SimAgent(threading.Thread):
                 if (self.args.late_submit is not None and not submitted and self.exam_bytes is not None
                         and time.monotonic() - ended > self.args.late_submit):
                     content = self.exam_bytes + f"\ngec-{self.numara}".encode()
-                    result = self.api.submit("sinav.pka", content)
+                    result = self.api.submit(self.file_name, content)
                     self.log(f"geç teslim: {result['filename']} (geç: {result.get('late')})")
                     return
             time.sleep(2)

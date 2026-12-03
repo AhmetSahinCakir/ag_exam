@@ -38,6 +38,7 @@ internal static class Program
         FfmpegProviderTests();
         DiscoveryParseTests();
         SubmissionRuleTests();
+        ExamKindTests();
         StudentNumberTests();
 
         string? server = null;
@@ -420,6 +421,59 @@ internal static class Program
         Equal("rtsp://a:b@h:8554/1", FfmpegCommand.UrlWithCredentials("rtsp://x:y@h:8554/1", "a", "b"), "var olan kimlik değiştirilir");
     }
 
+    /// <summary>The kind of exam (network / Python) as the server describes it.</summary>
+    private static void ExamKindTests()
+    {
+        Console.WriteLine("Sınav türü");
+        // A server that says nothing about the kind (older than the kinds) runs a network exam.
+        var old = JsonSerializer.Deserialize<SettingsDto>("{\"foreground_tolerance_s\":5,\"kill_countdown_s\":10}")!;
+        Check(old.Exam == null, "eski sunucu sınav türü göndermez");
+        var cisco = new ExamKind(old.Exam);
+        Equal("cisco", cisco.Type, "tür gelmezse ağ sınavı");
+        Equal("sinav.pka", cisco.FileName, "ağ sınavı dosya adı");
+        Equal("Packet Tracer etkinliği (*.pka)|*.pka", cisco.DialogFilter, "ağ sınavı dosya penceresi süzgeci");
+        Equal("pka", cisco.DefaultExtension, "ağ sınavı varsayılan uzantı");
+        Check(cisco.WaitHint.Contains("Cisco hesabınızla") && cisco.OpenHint.Contains("File → Open"), "ağ sınavı yazıları");
+        Equal(ExamKind.Default.Key, cisco.Key, "varsayılan tür ağ sınavıdır");
+
+        const string json = "{\"exam\":{\"type\":\"python\",\"app\":\"VS Code\",\"app_in\":\"VS Code'da\"," +
+                            "\"extensions\":[\".py\",\".ipynb\"],\"file_label\":\"Python dosyası\"," +
+                            "\"file_name\":\"sinav.py\",\"wait_hint\":\"Bu sırada Visual Studio Code'u açın.\"," +
+                            "\"open_hint\":\"VS Code'da Ctrl+O ile açabilirsiniz.\"}}";
+        var python = new ExamKind(JsonSerializer.Deserialize<SettingsDto>(json)!.Exam);
+        Equal("python", python.Type, "Python sınavı okunuyor");
+        Equal("VS Code'da", python.AppIn, "programın adı sunucudan gelir");
+        Equal("sinav.py", python.FileName, "Python sınavı dosya adı");
+        Equal("Python dosyası (*.py;*.ipynb)|*.py;*.ipynb", python.DialogFilter, "Python dosya penceresi süzgeci");
+        Equal("py", python.DefaultExtension, "Python varsayılan uzantı");
+        Equal(".py ya da .ipynb", python.ExtensionText, "kabul edilen uzantılar yazıyla");
+        Check(python.Accepts("cozum.py") && python.Accepts("ÇÖZÜM.PY") && python.Accepts("defter.ipynb"), "Python dosyaları kabul edilir");
+        Check(!python.Accepts("sinav.pka") && !python.Accepts("cozum.py.txt") && !python.Accepts("py"), "başka türde dosya kabul edilmez");
+        Equal(".ipynb", python.ExtensionOf("Defter.IPYNB"), "yükleme uzantısı dosyanınkidir");
+        Equal(".py", python.ExtensionOf("adsiz"), "uzantı bilinmiyorsa olağan uzantı");
+        Check(python.Key != cisco.Key, "tür değişince ekran yenilenir");
+
+        // The file checks follow the kind of exam.
+        Equal(SubmitProblem.None, SubmissionRules.Check("cozum.py", 900, "bb22", 20, "aa11", 10, python), "Python sınavında .py teslim edilir");
+        Equal(SubmitProblem.WrongType, SubmissionRules.Check("sinav.pka", 900, "bb22", 20, "aa11", 10, python), "Python sınavında .pka reddedilir");
+        Equal(SubmitProblem.WrongType, SubmissionRules.Check("cozum.py", 900, "bb22", 20, "aa11", 10, cisco), "ağ sınavında .py reddedilir");
+        Equal(SubmitProblem.SameAsExamFile, SubmissionRules.Check("sinav.py", 900, "AA11", 20, "aa11", 10, python), "değişmemiş .py fark edilir");
+
+        // A notebook was shared: it is saved as a notebook.
+        var notebook = new ExamKind(new ExamDto { Type = "python", App = "VS Code", Extensions = { ".py", ".ipynb" }, FileName = "sinav.ipynb" });
+        Equal("sinav.ipynb", notebook.FileName, "paylaşılan dosyanın uzantısı korunur");
+        Equal("ipynb", notebook.DefaultExtension, "kaydetme penceresi o uzantıyı ekler");
+        Equal("Sınav dosyası (*.py;*.ipynb)|*.py;*.ipynb", notebook.DialogFilter, "dosya türünün adı gelmezse genel ad");
+        Equal("VS Code", notebook.AppIn, "ekli ad gelmezse programın adı");
+
+        // What cannot be a file name or an extension is not used.
+        var odd = new ExamKind(new ExamDto { Type = "x", App = "Uygulama", Extensions = { "PY ", "*.exe", "..", ".Txt" }, FileName = @"..\kotu.txt", FileLabel = "A|B" });
+        Check(odd.Extensions.SequenceEqual(new[] { ".txt" }), "geçersiz uzantılar atılır");
+        Equal("sinav.txt", odd.FileName, "klasör içeren dosya adı kullanılmaz");
+        Equal("A B (*.txt)|*.txt", odd.DialogFilter, "süzgeç ayırıcısı addan çıkarılır");
+        Equal("cisco", new ExamKind(new ExamDto { Type = "x", App = "Uygulama", Extensions = { "exe" } }).Type, "uzantısız tür ağ sınavına döner");
+    }
+
     /// <summary>What the agent checks on the file a student picks in "Teslim et".</summary>
     private static void SubmissionRuleTests()
     {
@@ -434,13 +488,13 @@ internal static class Program
         Equal(SubmitProblem.SameAsExamFile, Check2("sinav.pka", 5000, "AA11", downloaded), "indirilen dosyanın aynısı fark edilir");
         Equal(SubmitProblem.SameAsExamFile, Check2("kopya.pka", 5000, "aa11", downloaded + 999), "aynı içerik, başka adla da fark edilir");
         Equal(SubmitProblem.SavedBeforeDownload, Check2("eski.pka", 5000, "cc33", downloaded - 1), "sınavdan önce kaydedilmiş dosya fark edilir");
-        Equal(SubmitProblem.NotPka, Check2("odev.pkt", 5000, "bb22", downloaded + 50), ".pka olmayan dosya reddedilir");
-        Equal(SubmitProblem.NotPka, Check2("sinav.pka.zip", 5000, "bb22", downloaded + 50), "çift uzantı reddedilir");
+        Equal(SubmitProblem.WrongType, Check2("odev.pkt", 5000, "bb22", downloaded + 50), ".pka olmayan dosya reddedilir");
+        Equal(SubmitProblem.WrongType, Check2("sinav.pka.zip", 5000, "bb22", downloaded + 50), "çift uzantı reddedilir");
         Equal(SubmitProblem.Empty, Check2("sinav.pka", 0, "", downloaded + 50), "boş dosya reddedilir");
         Equal(SubmitProblem.TooBig, Check2("sinav.pka", SubmissionRules.MaxUploadBytes + 1, "bb22", downloaded + 50), "50 MB üstü reddedilir");
         Equal(SubmitProblem.None, SubmissionRules.Check("sinav.pka", 10, "bb22", 5, "", 0), "indirme bilgisi yoksa uyarı verilmez");
 
-        Check(SubmissionRules.Blocks(SubmitProblem.NotPka) && SubmissionRules.Blocks(SubmitProblem.Empty)
+        Check(SubmissionRules.Blocks(SubmitProblem.WrongType) && SubmissionRules.Blocks(SubmitProblem.Empty)
               && SubmissionRules.Blocks(SubmitProblem.TooBig), "yanlış türde / boş / çok büyük dosya yüklenmez");
         Check(!SubmissionRules.Blocks(SubmitProblem.SameAsExamFile) && !SubmissionRules.Blocks(SubmitProblem.SavedBeforeDownload)
               && !SubmissionRules.Blocks(SubmitProblem.None), "şüpheli dosyada öğrenciye sorulur, engellenmez");
@@ -519,7 +573,7 @@ internal static class Program
         var info = await api.GetInfoAsync();
         Check(info.SinifAdi.Length > 0, "/api/info sınıf adı");
 
-        var numara = "9" + Random.Shared.Next(1000000, 9999999);
+        var numara = "9" + Random.Shared.Next(100000000, 999999999);   // 10 digits, like a real number
         var request = new LoginRequest
         {
             Numara = numara, Ad = "Çağrı", Soyad = "Işık", Hostname = "CORE-SMOKE",
@@ -534,7 +588,12 @@ internal static class Program
         Check(session.Settings.ForegroundToleranceS > 0, "ön pencere toleransı");
         Equal("Çağrı", session.Student.Ad, "Türkçe karakterli ad gidip geliyor");
         var policy = new Policy(session.Allowlist, @"C:\Windows", Array.Empty<string?>());
-        Equal(PathClass.Allowed, policy.Classify(Pt), "sunucunun listesiyle PT izinli");
+        // The program of the kind of exam this server runs is allowed; the other kind's is not.
+        const string VsCode = @"C:\Users\ogrenci\AppData\Local\Programs\Microsoft VS Code\Code.exe";
+        var pythonExam = new ExamKind(session.Settings.Exam).Type == "python";
+        Equal(pythonExam ? PathClass.Forbidden : PathClass.Allowed, policy.Classify(Pt),
+            pythonExam ? "Python sınavında Packet Tracer izinli değil" : "sunucunun listesiyle PT izinli");
+        if (pythonExam) Equal(PathClass.Allowed, policy.Classify(VsCode), "Python sınavında VS Code izinli (kişiye özel kurulum)");
         Equal(PathClass.Forbidden, policy.Classify(@"C:\Windows\System32\notepad.exe"), "sunucunun listesiyle Not Defteri kapatılır");
 
         var status = await api.HeartbeatAsync(new HeartbeatRequest
@@ -569,23 +628,27 @@ internal static class Program
         {
             var file = await api.DownloadExamFileAsync();
             Check(file.Length > 0, "sınav dosyası indirildi");
+            // The file type of the kind of exam this server runs (.pka, .py ...).
+            var kind = new ExamKind(config.Settings.Exam);
+            var ext = kind.ExtensionOf(kind.FileName);
+            Console.WriteLine($"  sınav türü: {kind.Type} ({kind.App}, {kind.ExtensionText})");
             var work = file.Concat(Encoding.UTF8.GetBytes("\ncore-smoke " + numara)).ToArray();
             Check(!status.Submitted, "teslimden önce heartbeat 'submitted' değil");
             try
             {
-                await api.SubmitAsync(work, NetInfo.Sha256Hex(file), "bozuk.pka");
+                await api.SubmitAsync(work, NetInfo.Sha256Hex(file), "bozuk" + ext, extension: ext);
                 Check(false, "özeti tutmayan yükleme reddedilmeli");
             }
             catch (ApiException ex)
             {
                 Equal(400, ex.Status, "özeti tutmayan yükleme -> 400");
             }
-            var submit = await api.SubmitAsync(work, NetInfo.Sha256Hex(work), "Ağ çözümüm.pka");
+            var submit = await api.SubmitAsync(work, NetInfo.Sha256Hex(work), "Ağ çözümüm" + ext, extension: ext);
             Equal(NetInfo.Sha256Hex(work), submit.Sha256, "sunucunun SHA-256 değeri yerelle aynı");
             Check(submit.Verified, "sunucu dosyayı teslim klasöründen okuyup doğruladı");
             var after = await api.HeartbeatAsync(new HeartbeatRequest { ExamStateSeen = "RUNNING" });
             Check(after.Submitted, "teslimden sonra heartbeat 'submitted' bildiriyor");
-            Equal($"{numara}_CagriIsik.pka", submit.Filename, "teslim dosya adı");
+            Equal($"{numara}_CagriIsik{ext}", submit.Filename, "teslim dosya adı");
             Console.WriteLine($"  teslim: {submit.Filename} {submit.Sha256[..16]}…");
         }
         else

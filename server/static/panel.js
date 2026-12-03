@@ -643,14 +643,17 @@ function renderHeader() {
   $('btnFolder').disabled = folderBusy;
   setText($('btnFolder'), folderBusy ? 'Pencere açık…' : (folder ? 'Değiştir' : 'Klasör seç'));
 
+  renderExamType();
+  const kind = examKind();
   const file = S.exam.file;
-  setText($('examFileInfo'), file ? file.name : 'Henüz seçilmedi');
-  $('examFileInfo').title = file ? file.name : '';
+  setText($('examFileInfo'), file ? file.name : `Henüz seçilmedi (${kind.extensions[0]})`);
+  $('examFileInfo').title = file ? file.name : `${kind.title} dosyası: ${kind.extensions.join(' ya da ')}`;
+  $('fileExam').accept = kind.extensions.join(',');
   $('btnExamFile').parentElement.classList.toggle('done', Boolean(file));
   setText($('btnExamFile'), file ? 'Değiştir' : 'Dosya seç');
   // Liste dosyadan, elle eklenenlerden ya da ikisinden oluşabilir.
   const byHand = S.roster.manual || 0;
-  let rosterInfo = 'Yüklenmedi';
+  let rosterInfo = 'İsteğe bağlı';
   if (S.roster.name) rosterInfo = `${S.roster.count} öğrenci — ${S.roster.name}${byHand ? ` + ${byHand} elle` : ''}`;
   else if (S.roster.count) rosterInfo = `${S.roster.count} öğrenci — elle eklendi`;
   setText($('rosterInfo'), rosterInfo);
@@ -675,6 +678,66 @@ function renderHeader() {
   renderMenuInfo();
   renderBanners();
   renderTimer();
+}
+
+/* Seçili sınav türü: { key, title, short, program, app, extensions, program_files, note }. */
+function examKind(key) {
+  const kinds = (S && S.exam_types) || [];
+  const wanted = key || (S && S.exam.type);
+  return kinds.find((item) => item.key === wanted) || kinds[0]
+    || { key: 'cisco', title: 'Ağ sınavı', short: 'Cisco', program: 'Cisco Packet Tracer', app: 'Packet Tracer',
+      extensions: ['.pka'], program_files: [], note: '' };
+}
+
+/* Hazırlık şeridindeki "Sınav türü": tek tıkla seçilir, hemen geçerli olur. */
+let kindBusy = false;
+function renderExamType() {
+  const box = $('examTypeSwitch');
+  const kinds = S.exam_types || [];
+  const current = examKind();
+  const locked = Boolean(S.exam.scheduled) || kindBusy;
+  const shape = kinds.map((item) => item.key).join(',');
+  if (box.dataset.shape !== shape) {
+    box.dataset.shape = shape;
+    box.replaceChildren(...kinds.map((item) => {
+      const button = el('button', '', item.short);
+      button.type = 'button';
+      button.dataset.kind = item.key;
+      button.addEventListener('click', () => chooseExamType(item.key));
+      return button;
+    }));
+  }
+  for (const button of box.children) {
+    const item = examKind(button.dataset.kind);
+    const selected = item.key === current.key;
+    button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    button.disabled = locked && !selected;
+    button.title = selected
+      ? `${item.title}: sınavda ${item.program} açık kalır, ${item.extensions.join(' ya da ')} dosyası paylaşılır`
+      : (S.exam.scheduled ? 'Sınav planlandı; türü değiştirmek için önce planı iptal edin'
+        : `${item.title} seç: ${item.program}, ${item.extensions.join(' ya da ')} dosyası`);
+  }
+  $('examTypePick').title = `${current.title}: sınav sırasında ${current.program} açık kalır; `
+    + `${current.extensions.join(' ya da ')} uzantılı dosya paylaşılır ve teslim alınır. `
+    + 'Bu türün izin verilen programları ve süreleri “Diğer → Ayarlar”dadır.';
+}
+
+async function chooseExamType(key) {
+  if (kindBusy || key === S.exam.type) return;
+  kindBusy = true;
+  try {
+    const data = await api('/panel/api/exam-type', { json: { type: key } });
+    const kind = examKind(data.type);
+    toast(data.removed_file
+      ? `Sınav türü: ${kind.title}. Seçili dosya (${data.removed_file}) bu türe uymadığı için kaldırıldı; `
+        + `${kind.extensions.join(' ya da ')} dosyası seçin.`
+      : `Sınav türü: ${kind.title} — ${kind.program}, ${kind.extensions.join(' ya da ')} dosyası.`);
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    kindBusy = false;
+    if (S) renderExamType();
+  }
 }
 
 function renderMenuInfo() {
@@ -761,6 +824,7 @@ function renderTimer() {
   if (exam.state === 'WAITING' && exam.scheduled) {
     stats.push(['Planlanan başlangıç', fmtClock(exam.scheduled.at), '']);
   } else if (exam.state === 'RUNNING' && exam.started_at) {
+    stats.push(['Tür', examKind().short, 'secondary']);
     stats.push(['Başlangıç', fmtClock(exam.started_at), 'secondary']);
     if (exam.ends_at) {
       const remaining = exam.ends_at - serverNow;
@@ -774,6 +838,7 @@ function renderTimer() {
       stats.push(['Geçen süre', fmtRemaining(Math.max(0, serverNow - exam.started_at)), '']);
     }
   } else if (exam.state === 'ENDED' && exam.started_at) {
+    stats.push(['Tür', examKind().short, 'secondary']);
     stats.push(['Başlangıç', fmtClock(exam.started_at), 'secondary']);
     stats.push(['Bitiş', fmtClock(exam.ended_at), '']);
   }
@@ -1509,8 +1574,10 @@ async function removeFromRoster(numara) {
 
 /* ----------------------------------------------------------------- ayarlar penceresi */
 
-let settingsInfo = null;          // sunucudan gelen: values, defaults, limits
-let settingsPrograms = [];        // penceredeki "izin verilen programlar" listesi
+let settingsInfo = null;          // sunucudan gelen: values, defaults, limits, exam_type, types
+let settingsPrograms = [];        // penceredeki "izin verilen programlar" listesi (seçili türün)
+let settingsType = 'cisco';       // pencerede seçili sınav türü ("Kaydet"e basılınca geçerli olur)
+let settingsDrafts = {};          // tür -> o türün penceredeki ayarları (programs, quality, süreler)
 let appCatalog = null;            // "Program ekle" listesi: { catalog, installed, scanning }
 let appPoll = 0;
 
@@ -1529,10 +1596,21 @@ function hasProgram(exe) {
   return settingsPrograms.some((other) => other.toLowerCase() === exe.toLowerCase());
 }
 
+/* Pencerede seçili türün bilgileri (başlık, program, dosya türü). */
+function settingsKind(key) {
+  const types = (settingsInfo && settingsInfo.types) || [];
+  return types.find((item) => item.key === (key || settingsType)) || examKind(key || settingsType);
+}
+
+/* Türün kendi programı (ör. Python sınavında Code.exe) zaten izinlidir. */
+function isKindProgram(exe) {
+  return (settingsKind().program_files || []).some((name) => name.toLowerCase() === exe.toLowerCase());
+}
+
 function renderSettingsPrograms() {
   const fixed = el('li', 'fixed');
-  fixed.append(el('span', '', 'Packet Tracer'));
-  fixed.title = 'Her zaman izinlidir';
+  fixed.append(el('span', '', settingsKind().program));
+  fixed.title = 'Bu sınav türünde her zaman izinlidir';
   // Bir program birden çok dosya adıyla biliniyorsa (ör. Hesap Makinesi) tek etiket olarak görünür.
   const groups = new Map();
   for (const name of settingsPrograms) {
@@ -1613,11 +1691,12 @@ function appRow(app) {
   const row = el('li', 'app');
   const text = el('span', 'app-text');
   text.append(el('span', 'app-name', app.name), el('span', 'app-exe', app.note || exes.join(', ')));
-  const added = exes.every(hasProgram);
-  const add = el('button', '', added ? 'Eklendi ✓' : 'Ekle');
+  const own = exes.some(isKindProgram);          // bu sınav türünün kendi programı
+  const added = own || exes.every(hasProgram);
+  const add = el('button', '', own ? 'Her zaman izinli' : (added ? 'Eklendi ✓' : 'Ekle'));
   add.type = 'button';
   add.disabled = added;
-  add.setAttribute('aria-label', `${app.name}: ${added ? 'eklendi' : 'ekle'}`);
+  add.setAttribute('aria-label', `${app.name}: ${own ? 'her zaman izinli' : (added ? 'eklendi' : 'ekle')}`);
   add.addEventListener('click', () => {
     for (const exe of exes) if (!hasProgram(exe)) settingsPrograms.push(exe);
     renderSettingsPrograms();
@@ -1684,20 +1763,73 @@ function setProgramPicker(open) {
   $('programPicker').scrollIntoView({ block: 'nearest' });
 }
 
-function fillSettings(values) {
+/* Seçili türe ait ayarlar: izin verilen programlar, görüntü kalitesi, uyarı süreleri. */
+function fillKindSettings(values) {
   settingsPrograms = values.programs.slice();
   renderSettingsPrograms();
   renderProgramList();
   for (const radio of document.getElementsByName('settingsQuality')) radio.checked = radio.value === values.quality;
+  $('setForeground').value = values.foreground_tolerance_s;
+  $('setKill').value = values.kill_countdown_s;
+}
+
+function readKindSettings() {
+  const quality = Array.from(document.getElementsByName('settingsQuality')).find((item) => item.checked);
+  return {
+    programs: settingsPrograms.slice(),
+    quality: quality ? quality.value : 'normal',
+    foreground_tolerance_s: $('setForeground').value,
+    kill_countdown_s: $('setKill').value,
+  };
+}
+
+/* Türden bağımsız ayarlar: görünüm, bağlantı süreleri, bilgilendirme yazısı. */
+function fillGeneralSettings(values) {
   for (const radio of document.getElementsByName('settingsLabel')) radio.checked = radio.value === values.student_label;
   for (const radio of document.getElementsByName('settingsTheme')) radio.checked = radio.value === values.theme;
   for (const radio of document.getElementsByName('settingsText')) radio.checked = radio.value === values.text_size;
   previewAppearance();
-  $('setForeground').value = values.foreground_tolerance_s;
-  $('setKill').value = values.kill_countdown_s;
   $('setDisconnect').value = values.disconnect_s;
   $('setCloseWait').value = values.close_wait_min;
   $('setNote').value = values.retention_note;
+}
+
+/* Sınav türü kartları ve türe bağlı yazılar. Tür yalnızca sınav başlamadan önce değişir. */
+function renderSettingsKind() {
+  const locked = S.exam.state !== 'WAITING' || Boolean(S.exam.scheduled);
+  $('settingsTypes').replaceChildren(...settingsInfo.types.map((item) => {
+    const card = el('label', `kind-card${item.key === settingsType ? ' selected' : ''}${locked ? ' locked' : ''}`);
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'settingsType';
+    radio.value = item.key;
+    radio.checked = item.key === settingsType;
+    radio.disabled = locked && item.key !== settingsType;
+    radio.addEventListener('change', () => selectSettingsKind(item.key));
+    const text = el('span', 'kind-text');
+    text.append(el('span', 'kind-title', item.title),
+      el('span', 'kind-sub', `${item.program} · ${item.extensions.join(', ')}`));
+    card.append(radio, text);
+    return card;
+  }));
+  const kind = settingsKind();
+  let hint = 'Tür seçilince programı, dosya türü ve o tür için daha önce yaptığınız ayarlar gelir. '
+    + `“${kind.title}” etiketli bölümler yalnızca bu türe aittir; her tür kendi ayarını hatırlar.`;
+  if (S.exam.state !== 'WAITING') hint = 'Sınav türü yalnızca sınav başlamadan önce değiştirilebilir.';
+  else if (S.exam.scheduled) hint = 'Sınav planlandı; türü değiştirmek için önce planlanan başlangıcı iptal edin.';
+  setText($('settingsTypeHint'), hint);
+  for (const tag of document.querySelectorAll('#settingsForm .scope')) setText(tag, kind.title);
+  setText($('programsHint'), `Sınav sırasında yalnızca ${kind.program} açık kalabilir. ${kind.note ? `${kind.note} ` : ''}`
+    + 'Başka bir programa da izin vermek için adını ekleyin. Sınav sürerken de ekleyebilirsiniz; hemen geçerli olur.');
+}
+
+/* Başka türe geçilince o ana kadar girilenler saklanır; öbür türün ayarları görünür. */
+function selectSettingsKind(key) {
+  if (key === settingsType) return;
+  settingsDrafts[settingsType] = readKindSettings();
+  settingsType = key;
+  renderSettingsKind();
+  fillKindSettings(settingsDrafts[key]);
 }
 
 /* Tema ve yazı boyutu seçilir seçilmez görünür; "Kaydet"e basılmazsa geri alınır. */
@@ -1724,9 +1856,14 @@ async function openSettings() {
     $(id).max = limits[key].max;
   }
   $('setNote').maxLength = settingsInfo.max_note;
+  settingsType = settingsInfo.exam_type;
+  settingsDrafts = {};
+  for (const item of settingsInfo.types) settingsDrafts[item.key] = { ...item.values, programs: item.values.programs.slice() };
   $('settingsDialog').hidden = false;
   setProgramPicker(false);
-  fillSettings(settingsInfo.values);
+  renderSettingsKind();
+  fillGeneralSettings(settingsInfo.values);
+  fillKindSettings(settingsDrafts[settingsType]);
   $('settingsCancel').focus();
   loadApps();
 }
@@ -1737,16 +1874,15 @@ async function saveSettings(event) {
     const radio = Array.from(document.getElementsByName(name)).find((item) => item.checked);
     return radio ? radio.value : fallback;
   };
+  settingsDrafts[settingsType] = readKindSettings();
   try {
     await api('/panel/api/settings', {
       json: {
-        programs: settingsPrograms,
-        quality: checked('settingsQuality', 'normal'),
+        exam_type: settingsType,
+        types: settingsDrafts,
         student_label: checked('settingsLabel', 'name'),
         theme: checked('settingsTheme', 'dark'),
         text_size: checked('settingsText', 'normal'),
-        foreground_tolerance_s: $('setForeground').value,
-        kill_countdown_s: $('setKill').value,
         disconnect_s: $('setDisconnect').value,
         close_wait_min: $('setCloseWait').value,
         retention_note: $('setNote').value,
@@ -1763,7 +1899,12 @@ function bindSettings() {
   $('btnSettings').addEventListener('click', openSettings);
   $('settingsCancel').addEventListener('click', closeDialogs);
   $('settingsForm').addEventListener('submit', saveSettings);
-  $('settingsDefaults').addEventListener('click', () => { if (settingsInfo) fillSettings(settingsInfo.defaults); });
+  // Görünen ayarlar varsayılana döner: genel olanlar ve seçili türünküler (öbür türe dokunulmaz).
+  $('settingsDefaults').addEventListener('click', () => {
+    if (!settingsInfo) return;
+    fillGeneralSettings(settingsInfo.defaults);
+    fillKindSettings(settingsKind().defaults);
+  });
   for (const name of ['settingsTheme', 'settingsText']) {
     for (const radio of document.getElementsByName(name)) radio.addEventListener('change', previewAppearance);
   }
@@ -1806,10 +1947,11 @@ function closeDialogs() {
 function openStartDialog() {
   if (!S || !S.exam.file) return;
   closeMenu();
+  const kind = examKind();
   setText($('startFileNote'),
-    'Sınav başladığında öğrenci panelinde “Sınav dosyasını indir” düğmesi çıkar; her öğrenci dosyayı '
-    + `(${S.exam.file.name}) istediği yere kendisi indirir. İzin verilmeyen programlar kısa bir geri `
-    + 'sayımdan sonra kapatılır.');
+    `${kind.title}: sınav başladığında öğrenci panelinde “Sınav dosyasını indir” düğmesi çıkar; her öğrenci `
+    + `dosyayı (${S.exam.file.name}) istediği yere kendisi indirir. ${kind.program} dışındaki izin verilmeyen `
+    + 'programlar kısa bir geri sayımdan sonra kapatılır.');
   // Öneri: beş dakikanın katı olan, en az beş dakika sonraki ilk saat.
   const suggestion = new Date(Math.ceil((Date.now() + 5 * 60000) / 300000) * 300000);
   $('startTime').value = `${String(suggestion.getHours()).padStart(2, '0')}:${String(suggestion.getMinutes()).padStart(2, '0')}`;

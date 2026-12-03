@@ -74,6 +74,11 @@
 
   <!-- Yalnızca sınav başlamadan önce görünür -->
   <section id="setup" hidden>
+    <!-- Tek tıkla: türün programı, dosya türü ve o tür için kaydedilmiş ayarlar gelir. -->
+    <div id="examTypePick" class="kind-pick">
+      <span class="bar-label">Sınav türü</span>
+      <div id="examTypeSwitch" class="seg" role="group" aria-label="Sınav türü"></div>
+    </div>
     <div class="step">
       <span class="step-n">1</span>
       <div class="step-text">
@@ -93,8 +98,8 @@
     <div class="step">
       <span class="step-n">3</span>
       <div class="step-text">
-        <div class="step-title">Öğrenci listesi <span class="optional">isteğe bağlı</span></div>
-        <div id="rosterInfo" class="step-sub">Yüklenmedi</div>
+        <div class="step-title">Öğrenci listesi</div>
+        <div id="rosterInfo" class="step-sub">İsteğe bağlı</div>
       </div>
       <button id="btnRoster" type="button">Dosya seç</button>
     </div>
@@ -370,9 +375,15 @@
       <div class="settings-body">
 
         <section>
-          <h3>İzin verilen programlar</h3>
-          <p class="field-hint">Sınav sırasında yalnızca Packet Tracer açık kalabilir. Başka bir programa da izin
-            vermek için adını ekleyin. Sınav sürerken de ekleyebilirsiniz; hemen geçerli olur.</p>
+          <h3>Sınav türü</h3>
+          <!-- Tür seçilince programı, dosya türü ve o tür için daha önce yapılan ayarlar gelir. -->
+          <div id="settingsTypes" class="kind-cards" role="radiogroup" aria-label="Sınav türü"></div>
+          <p id="settingsTypeHint" class="field-hint"></p>
+        </section>
+
+        <section>
+          <h3>İzin verilen programlar <span class="scope"></span></h3>
+          <p id="programsHint" class="field-hint"></p>
           <ul id="settingsPrograms" class="chips"></ul>
           <button id="programPickerToggle" type="button" class="compact" aria-expanded="false"
                   aria-controls="programPicker">+ Program ekle</button>
@@ -386,6 +397,33 @@
               <button id="settingsProgramPick" type="button" class="link small">Listede yok mu? Bilgisayardan seç…</button>
               <input id="settingsProgramFile" type="file" accept=".exe" hidden>
             </div>
+          </div>
+        </section>
+
+        <section>
+          <h3>Ekran görüntüsü <span class="scope"></span></h3>
+          <div class="choice-col">
+            <label class="choice"><input type="radio" name="settingsQuality" value="low"> Düşük
+              <span class="soft">— 540p, saniyede 3 kare · yavaş ya da kalabalık ağlar için</span></label>
+            <label class="choice"><input type="radio" name="settingsQuality" value="normal"> Normal
+              <span class="soft">— 720p, saniyede 5 kare</span></label>
+            <label class="choice"><input type="radio" name="settingsQuality" value="high"> Yüksek
+              <span class="soft">— 900p, saniyede 6 kare · az öğrenci ya da güçlü ağ için</span></label>
+          </div>
+          <p class="field-hint">Değişiklik, öğrencinin bir sonraki girişinde geçerli olur. Ekran durduğu
+            sürece görüntü çok az yer tutar: kayıt açıkken 35 öğrencilik 100 dakikalık bir sınav
+            Normal'de genellikle 1–4 GB tutar (ekranlar sürekli değişirse en çok 13,5 GB).</p>
+        </section>
+
+        <section>
+          <h3>Uyarılar <span class="scope"></span></h3>
+          <div class="setting-row">
+            <label for="setForeground">Öğrenci başka bir pencereye geçince uyar</label>
+            <span class="unit"><input id="setForeground" type="number" step="1" inputmode="numeric" autocomplete="off"> saniye sonra</span>
+          </div>
+          <div class="setting-row">
+            <label for="setKill">Sınav başlayınca izin verilmeyen programları kapat</label>
+            <span class="unit"><input id="setKill" type="number" step="1" inputmode="numeric" autocomplete="off"> saniye sonra</span>
           </div>
         </section>
 
@@ -411,30 +449,7 @@
         </section>
 
         <section>
-          <h3>Ekran görüntüsü</h3>
-          <div class="choice-col">
-            <label class="choice"><input type="radio" name="settingsQuality" value="low"> Düşük
-              <span class="soft">— 540p, saniyede 3 kare · yavaş ya da kalabalık ağlar için</span></label>
-            <label class="choice"><input type="radio" name="settingsQuality" value="normal"> Normal
-              <span class="soft">— 720p, saniyede 5 kare</span></label>
-            <label class="choice"><input type="radio" name="settingsQuality" value="high"> Yüksek
-              <span class="soft">— 900p, saniyede 6 kare · az öğrenci ya da güçlü ağ için</span></label>
-          </div>
-          <p class="field-hint">Değişiklik, öğrencinin bir sonraki girişinde geçerli olur. Ekran durduğu
-            sürece görüntü çok az yer tutar: kayıt açıkken 35 öğrencilik 100 dakikalık bir sınav
-            Normal'de genellikle 1–4 GB tutar (ekranlar sürekli değişirse en çok 13,5 GB).</p>
-        </section>
-
-        <section>
-          <h3>Uyarılar ve süreler</h3>
-          <div class="setting-row">
-            <label for="setForeground">Öğrenci başka bir pencereye geçince uyar</label>
-            <span class="unit"><input id="setForeground" type="number" step="1" inputmode="numeric" autocomplete="off"> saniye sonra</span>
-          </div>
-          <div class="setting-row">
-            <label for="setKill">Sınav başlayınca izin verilmeyen programları kapat</label>
-            <span class="unit"><input id="setKill" type="number" step="1" inputmode="numeric" autocomplete="off"> saniye sonra</span>
-          </div>
+          <h3>Bağlantı ve kapanış</h3>
           <div class="setting-row">
             <label for="setDisconnect">Bağlantısı kesilen öğrenciyi “bağlantı yok” göster</label>
             <span class="unit"><input id="setDisconnect" type="number" step="1" inputmode="numeric" autocomplete="off"> saniye sonra</span>

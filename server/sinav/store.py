@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import usersettings
+from . import profiles, usersettings
 from .config import Config
 from .naming import NUMARA_RE, NUMARA_RULE, camel_name, name_key, natural_key, normalise_mac, submission_basename
 from .roster import RosterEntry
@@ -212,8 +212,12 @@ def is_shell_surface(d: dict[str, Any]) -> bool:
     return name == "explorer.exe" and title in SHELL_SURFACE_TITLES
 
 
-def describe_agent_event(kind: str, d: dict[str, Any]) -> tuple[str, bool, bool, str]:
-    """Map an agent event to (severity, show_in_alert_feed, counts_as_warning, message)."""
+def describe_agent_event(kind: str, d: dict[str, Any],
+                         app: str = "Packet Tracer") -> tuple[str, bool, bool, str]:
+    """Map an agent event to (severity, show_in_alert_feed, counts_as_warning, message).
+
+    app: the program of this kind of exam, as it is named in the messages.
+    """
     name = _clean(d.get("name") or d.get("process") or "?", 120)
     title = _clean(d.get("title"), 160)
     title_part = f" — pencere: “{title}”" if title else ""
@@ -231,8 +235,8 @@ def describe_agent_event(kind: str, d: dict[str, Any]) -> tuple[str, bool, bool,
         if is_shell_surface(d):
             return INFO, False, False, f"Masaüstü ya da pencere geçişi önde: {name}{extra}"
         if d.get("reminder") is True:
-            return INFO, False, False, f"Packet Tracer dışındaki pencere hâlâ önde: {name}{extra}"
-        return WARNING, True, True, f"Packet Tracer dışında bir pencere önde: {name}{extra}"
+            return INFO, False, False, f"{app} dışındaki pencere hâlâ önde: {name}{extra}"
+        return WARNING, True, True, f"{app} dışında bir pencere önde: {name}{extra}"
     if kind == "foreground_change":
         return INFO, False, False, f"Öndeki pencere: {name}{title_part}"
     if kind == "foreground_restored":
@@ -315,6 +319,9 @@ class Store:
         # "Diğer → Ayarlar": what was entered in the panel, laid over config.yaml's values.
         self.settings_base = usersettings.Base(cfg)
         self.user_settings: dict[str, Any] = {}
+        # Numbers whose login was refused because the student program is too old for this kind
+        # of exam: one warning each, however often they try.
+        self._old_agent_refused: set[str] = set()
         self.roster: dict[str, RosterEntry] = {}
         self.roster_name = ""
         self.students: dict[str, Student] = {}
@@ -347,8 +354,20 @@ class Store:
         return self.cfg.dir_data / "events.jsonl"
 
     @property
+    def exam_type(self) -> str:
+        """The kind of exam chosen in the panel: "cisco" or "python"."""
+        return usersettings.exam_type(self.user_settings)
+
+    @property
+    def profile(self) -> profiles.Profile:
+        return profiles.get(self.exam_type)
+
+    @property
     def exam_file_path(self) -> Path:
-        return self.cfg.dir_data / "exam" / "sinav.pka"
+        """Where the uploaded exam file is kept; the students download it under this name."""
+        name = self.exam_file["name"] if self.exam_file else ""
+        ext = Path(name).suffix.lower() or self.profile.extensions[0]
+        return self.cfg.dir_data / "exam" / f"sinav{ext}"
 
     @property
     def settings_path(self) -> Path:
@@ -769,7 +788,8 @@ class Store:
             self.cfg.sinif_adi, self.cfg.ogretmen_adi = sinif, ogretmen
             self.identity_saved = True
         try:
-            self.user_settings = usersettings.clean(data.get("ayarlar") or {})
+            self.user_settings = usersettings.merge(
+                self.settings_base, {}, usersettings.clean(data.get("ayarlar") or {}))
         except usersettings.SettingsError as exc:
             log.warning("settings.json içindeki ayarlar kullanılamadı: %s", exc)
             self.user_settings = {}
@@ -792,22 +812,93 @@ class Store:
     def set_user_settings(self, raw: Any) -> dict[str, Any]:
         """Save the settings window. Takes effect at once (see usersettings.apply)."""
         try:
-            cleaned = usersettings.clean(raw)
+            cleaned = usersettings.clean(raw, self.exam_type)
         except usersettings.SettingsError as exc:
             raise ApiError(422, str(exc)) from exc
-        # A value equal to the base value is not stored: the base keeps applying, also after
-        # config.yaml changes.
-        defaults = usersettings.view(self.settings_base, {})["defaults"]
+        before = self.exam_type
+        switching = cleaned.get("exam_type", before) != before
+        if switching:
+            self._check_type_change()
+        self._store_settings(usersettings.merge(self.settings_base, self.user_settings, cleaned))
+        if switching:
+            self._exam_type_changed(before)
+        self.changed()
+        return self.settings_view()
+
+    def _store_settings(self, settings: dict[str, Any]) -> None:
         previous = self.user_settings
-        self.user_settings = {key: value for key, value in cleaned.items() if value != defaults.get(key)}
+        self.user_settings = settings
         try:
             self._save_settings()
         except ApiError:
             self.user_settings = previous
             raise
         usersettings.apply(self.cfg, self.settings_base, self.user_settings)
+
+    # ---------------------------------------------------------- kind of exam
+
+    def _check_type_change(self) -> None:
+        if self.state != WAITING:
+            raise ApiError(409, "Sınav türü yalnızca sınav başlamadan önce değiştirilebilir.")
+        if self.scheduled:
+            raise ApiError(409, "Sınav planlanmış. Türü değiştirmek için önce planlanan başlangıcı iptal edin.")
+
+    def set_exam_type(self, raw: Any) -> str:
+        """“Sınav türü”: one choice brings the program, the file type and the settings of that
+        kind of exam (what was set for it the last time, else its defaults)."""
+        kind = str(raw or "").strip().lower()
+        if kind not in profiles.PROFILES:
+            raise ApiError(422, "Sınav türü: ağ sınavı ya da Python sınavı olmalı.")
+        before = self.exam_type
+        if kind == before:
+            return kind
+        self._check_type_change()
+        settings = {key: value for key, value in self.user_settings.items() if key != "exam_type"}
+        if kind != profiles.DEFAULT:
+            settings["exam_type"] = kind
+        self._store_settings(settings)
+        self._exam_type_changed(before)
         self.changed()
-        return self.settings_view()
+        return kind
+
+    def _exam_type_changed(self, before: str) -> None:
+        profile = self.profile
+        self.add_event("", "exam_type", INFO, f"Sınav türü: {profile.title} ({profile.program})",
+                       {"type": profile.key, "previous": before})
+        # A file of the other kind cannot be this exam's file.
+        if self.exam_file and not profile.accepts(self.exam_file["name"]):
+            name = self.exam_file["name"]
+            stored = self.exam_file_path
+            self.exam_file = None
+            try:
+                stored.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.add_event("", "exam_file_removed", INFO,
+                           f"Seçili sınav dosyası kaldırıldı ({name}): {profile.title} için "
+                           f"{profile.extension_text} uzantılı bir dosya seçin")
+        # Students who logged in before the choice, with a program that cannot take this exam.
+        for st in self.students.values():
+            if st.token and profiles.too_old(profile, st.agent_version):
+                self._old_agent_event(st.numara, st.agent_version, st.full_name, logged_in=True)
+
+    def _old_agent_event(self, numara: str, agent_version: str, name: str, logged_in: bool) -> None:
+        need = ".".join(str(part) for part in self.profile.min_agent or ())
+        if logged_in:
+            self.add_event(
+                numara, "old_agent", WARNING,
+                f"Sınav Ajanı sürümü eski ({agent_version}): {self.profile.title} için {need} ya da "
+                f"daha yeni sürümü kurması gerekiyor",
+                {"agent_version": agent_version, "needed": need})
+            return
+        if numara in self._old_agent_refused:
+            return
+        self._old_agent_refused.add(numara)
+        self.add_event(
+            "", "old_agent", WARNING,
+            f"{numara} {name} giriş yapamadı: Sınav Ajanı sürümü eski ({agent_version}). "
+            f"{self.profile.title} için {need} ya da daha yeni sürüm kurulmalı",
+            {"numara": numara, "agent_version": agent_version, "needed": need})
 
     def policy_file_reloaded(self) -> None:
         """config.yaml was read again: its policy is the new base under the panel's settings."""
@@ -863,15 +954,29 @@ class Store:
     def set_exam_file(self, filename: str, data: bytes) -> dict[str, Any]:
         if self.state != WAITING:
             raise ApiError(409, "Sınav dosyası yalnızca sınav başlamadan önce yüklenebilir.")
-        self._check_pka(filename, data)
-        self.exam_file_path.parent.mkdir(parents=True, exist_ok=True)
-        self.exam_file_path.write_bytes(data)
+        if not self.profile.accepts(filename):
+            # The file of the other kind of exam: most likely the kind was not chosen yet.
+            other = next((item for item in profiles.PROFILES.values() if item.accepts(filename)), None)
+            if other is not None:
+                raise ApiError(400, f"“{_clean(Path(filename).name, 120)}” bir {other.title} dosyası. "
+                                    f"Önce sınav türünü “{other.title}” olarak seçin.")
+        self._check_file(filename, data)
+        previous = self.exam_file_path if self.exam_file else None
         self.exam_file = {
             "name": _clean(Path(filename).name, 120),
             "sha256": _sha256(data),
             "size": len(data),
             "uploaded_at": time.time(),
         }
+        target = self.exam_file_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        if previous is not None and previous != target:
+            # The earlier file had another extension (.py / .ipynb): it is not left behind.
+            try:
+                previous.unlink(missing_ok=True)
+            except OSError:
+                pass
         self.add_event("", "exam_file_uploaded", INFO,
                        f"Sınav dosyası yüklendi: {self.exam_file['name']} ({len(data)} bayt)")
         return self.exam_file
@@ -941,7 +1046,7 @@ class Store:
             raise ApiError(409, "Önce sınav klasörünü seçin.")
         if not self.exam_file:
             # Starting the exam shares the file with the students: without a file there is no exam.
-            raise ApiError(409, "Önce sınav dosyasını (.pka) yükleyin.")
+            raise ApiError(409, f"Önce sınav dosyasını ({self.profile.extension_text}) yükleyin.")
 
         duration = 0
         if duration_min not in (None, "", 0):
@@ -1135,6 +1240,16 @@ class Store:
         hostname = _clean(body.get("hostname"), 64)
         mac = normalise_mac(str(body.get("mac") or ""))
         agent_version = _clean(body.get("agent_version"), 32)
+        if profiles.too_old(self.profile, agent_version):
+            # An older student program knows only Packet Tracer files: it could neither save
+            # this exam's file under its own name nor hand it in.
+            need = ".".join(str(part) for part in self.profile.min_agent or ())
+            self._old_agent_event(numara, agent_version, f"{ad} {soyad}", logged_in=False)
+            self.changed()
+            raise ApiError(
+                409,
+                f"Bu sınav için Sınav Ajanı'nın yeni sürümü gerekiyor (bilgisayarınızdaki {agent_version}, "
+                f"gereken {need}). Yeni sürümü kurup yeniden deneyin.")
 
         now = time.time()
         now_mono = time.monotonic()
@@ -1243,7 +1358,7 @@ class Store:
 
         response = {
             "token": st.token,
-            "allowlist": self.cfg.policy.to_agent(),
+            "allowlist": self.agent_policy(),
             "settings": self.agent_settings(),
             "stream": stream,
             "student": {
@@ -1261,13 +1376,28 @@ class Store:
             "foreground_tolerance_s": self.cfg.policy.foreground_tolerance_s,
             "kill_countdown_s": self.cfg.policy.kill_countdown_s,
             "heartbeat_interval_s": 2,
+            # The kind of exam: the program, the file type and the texts on the student's screen.
+            "exam": self.profile.to_agent(self.exam_file["name"] if self.exam_file else ""),
         }
+
+    def agent_config_version(self) -> str:
+        """Changes whenever what GET /api/config returns changes: the allowlist, or the kind of
+        exam and its file type. A student program that sees another value in a heartbeat asks
+        for the configuration again."""
+        blob = json.dumps([self.cfg.policy.version, self.agent_settings()["exam"]],
+                          ensure_ascii=False, sort_keys=True)
+        return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:10]
+
+    def agent_policy(self) -> dict[str, Any]:
+        policy = self.cfg.policy.to_agent()
+        policy["version"] = self.agent_config_version()
+        return policy
 
     def exam_status(self) -> dict[str, Any]:
         return {
             "exam_state": CLOSED if self.closing else self.state,
             "exam_id": self.exam_id,
-            "allowlist_version": self.cfg.policy.version,
+            "allowlist_version": self.agent_config_version(),
             "server_time": time.time(),
             "started_at": self.started_at,
             # 0 = no time limit / no planned start.
@@ -1355,7 +1485,7 @@ class Store:
         elif kind == "foreground_restored":
             st.foreign_alert_id, st.foreign_name = 0, ""
 
-        severity, alert, counts, message = describe_agent_event(kind, clean_details)
+        severity, alert, counts, message = describe_agent_event(kind, clean_details, self.profile.app)
         if kind == "agent_exit":
             st.exited = True
         event = self.add_event(st.numara, kind, severity, message, clean_details, alert=alert, counts=counts)
@@ -1365,10 +1495,12 @@ class Store:
 
     # ------------------------------------------------------------- submissions
 
-    @staticmethod
-    def _check_pka(filename: str, data: bytes) -> None:
-        if not filename.lower().endswith(".pka"):
-            raise ApiError(400, "Yalnızca .pka uzantılı dosyalar kabul edilir.")
+    def _check_file(self, filename: str, data: bytes) -> None:
+        """An exam file or a submission: of the file type of this kind of exam, not empty."""
+        profile = self.profile
+        if not profile.accepts(filename):
+            raise ApiError(400, f"{profile.title} için yalnızca {profile.extension_text} uzantılı "
+                                f"dosyalar kabul edilir.")
         if len(data) > MAX_UPLOAD_BYTES:
             raise ApiError(413, "Dosya çok büyük (en fazla 50 MB).")
         if not data:
@@ -1382,7 +1514,8 @@ class Store:
         folder = self.dir_submissions
         if folder is None:
             raise ApiError(409, "Sınav klasörü seçilmemiş; teslim alınamıyor.")
-        self._check_pka(filename, data)
+        self._check_file(filename, data)
+        ext = self.profile.extension_of(filename)
         sha = _sha256(data)
         if claimed_sha and claimed_sha.strip().lower() != sha:
             # The bytes that arrived are not the bytes the student's computer sent.
@@ -1391,7 +1524,7 @@ class Store:
         base = submission_basename(st.numara, st.ad, st.soyad)
         version = len(st.submissions) + 1
         while True:
-            name = f"{base}.pka" if version == 1 else f"{base}_v{version}.pka"
+            name = f"{base}{ext}" if version == 1 else f"{base}_v{version}{ext}"
             target = folder / name
             if not target.exists():
                 break
@@ -1476,7 +1609,8 @@ class Store:
                     "Teslim edilen dosya, sınav dosyası indirilmeden önce kaydedilmiş — yanlış dosya olabilir",
                     {"original": original},
                 )
-            if exam_size and not (exam_size * SIZE_RATIO_MIN <= len(data) <= exam_size * SIZE_RATIO_MAX):
+            if (self.profile.size_check and exam_size
+                    and not (exam_size * SIZE_RATIO_MIN <= len(data) <= exam_size * SIZE_RATIO_MAX)):
                 # A Packet Tracer file cannot be opened here, but a very different size usually
                 # means that the wrong file was chosen.
                 self.add_event(
@@ -1492,15 +1626,15 @@ class Store:
         """Compare what the server believes with what is really in the "Teslimler" folder.
 
         * A student counts as "teslim etti" only while the submitted file is in the folder.
-        * A file put into the folder by hand, named "<numara>_....pka", is taken as that
-          student's submission.
+        * A file put into the folder by hand, named "<numara>_....pka" (the file type of this
+          kind of exam), is taken as that student's submission.
         """
         folder = self.dir_submissions
         if folder is None:
             return
         try:
             names = {item.name: item for item in folder.iterdir()
-                     if item.is_file() and item.suffix.lower() == ".pka"}
+                     if item.is_file() and item.suffix.lower() in self.profile.extensions}
         except OSError as exc:
             message = f"Sınav klasörüne ulaşılamıyor: {folder}"
             if message != self.folder_error:
@@ -1765,7 +1899,10 @@ class Store:
                 "scheduled": self.scheduled,
                 "file": self.exam_file,
                 "folder": str(self.exam_dir) if self.exam_dir else "",
+                # The kind of exam ("cisco" / "python") and what the panel shows about it.
+                "type": self.exam_type,
             },
+            "exam_types": [profiles.PROFILES[key].to_panel() for key in profiles.ORDER],
             "roster": {"name": self.roster_name, "count": len(self.roster), "missing": missing,
                        "manual": sum(1 for e in self.roster.values() if e.manual)},
             "health": {

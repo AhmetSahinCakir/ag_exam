@@ -1230,7 +1230,9 @@ def test_settings_changed_in_the_panel_take_effect_at_once(env: Env):
     # Kept for the next start; class details and settings share the file without losing each other.
     env.panel.post("/panel/api/identity", headers=PANEL, json={"sinif_adi": "A-1", "ogretmen_adi": "Ada Kaya"})
     stored = json.loads(env.store.settings_path.read_text(encoding="utf-8"))
-    assert stored["sinif_adi"] == "A-1" and stored["ayarlar"]["quality"] == "low"
+    # What belongs to a kind of exam is kept under that kind.
+    assert stored["sinif_adi"] == "A-1" and stored["ayarlar"]["types"]["cisco"]["quality"] == "low"
+    assert "quality" not in stored["ayarlar"] and stored["ayarlar"]["disconnect_s"] == 20
     fresh = load_config(env.cfg.path)
     restarted = Store(fresh)
     restarted.load_settings()
@@ -1261,7 +1263,7 @@ def test_settings_that_cannot_be_used_are_refused_and_change_nothing(env: Env):
     ):
         response = env.panel.post("/panel/api/settings", headers=PANEL, json=bad)
         assert response.status_code == 422 and text in response.json()["error"], (bad, response.text)
-    assert env.store.user_settings == {"programs": ["putty.exe"]}
+    assert env.store.user_settings == {"types": {"cisco": {"programs": ["putty.exe"]}}}
     assert env.cfg.policy.patterns[-1] == "**\\putty.exe"
 
 
@@ -1466,7 +1468,8 @@ def test_new_exam_keeps_what_was_entered_in_the_panel(env: Env):
     assert env.store.roster["2021000002"].manual is True
     # Saving something else afterwards does not lose the settings.
     env.panel.post("/panel/api/identity", headers=PANEL, json={"sinif_adi": "A-2", "ogretmen_adi": "Ada Kaya"})
-    assert json.loads(env.store.settings_path.read_text(encoding="utf-8"))["ayarlar"]["programs"] == ["putty.exe"]
+    stored = json.loads(env.store.settings_path.read_text(encoding="utf-8"))["ayarlar"]
+    assert stored["types"]["cisco"]["programs"] == ["putty.exe"]
 
 
 # ------------------------------------------------------- starting the recording later

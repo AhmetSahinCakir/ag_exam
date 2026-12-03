@@ -1000,12 +1000,12 @@ klasorler:
     Click-Agent '^Vazgeç$'
     Start-Sleep -Seconds 1
 
-    # 3) Not a Packet Tracer file at all (typed by name, past the *.pka filter).
+    # 3) Not a file of this exam's type at all (typed by name, past the *.pka filter).
     $textFile = Join-Path $studentFolder 'notlar.txt'
     [IO.File]::WriteAllText($textFile, 'bu bir sinav dosyasi degil')
     Click-Agent '^Teslim et$'
     Pick-File $textFile
-    $wrongType = Wait-AgentText 'bir Packet Tracer dosyası değil' 10
+    $wrongType = Wait-AgentText 'bu sınavın dosya türünde değil\. Yalnızca \.pka uzantılı' 10
     Check ([bool]$wrongType) '.pka olmayan dosya teslim edilemiyor'
     Start-Sleep -Milliseconds 500
     Shot 'teslim-reddedildi'
@@ -1199,11 +1199,89 @@ klasorler:
     Write-Host '  sınav klasörü:'
     Get-ChildItem -Recurse -File $examFolder | ForEach-Object { Write-Host "    $($_.FullName.Substring($examFolder.Length + 1))  ($($_.Length) bayt)" }
 
+    # ------------------------------------------- the other kind of exam: Python in VS Code
+    Step 'Python sınavı: tür tek seçimle değişir; .py dosyası indirilir ve teslim edilir'
+    Dump-Events
+    $reset = Panel-Post '/panel/api/reset'
+    Check ($reset -match 'WAITING') 'Python sınavı için yeni sınav hazırlandı'
+    $sixth = '2021000006'
+    Start-Agent
+    Login-Agent $sixth 'Piton' 'Öğrenci'
+    Check ([bool](Wait-AgentText 'Packet Tracer''ı açıp' 25)) 'ağ sınavında bekleme ekranı Packet Tracer''ı söylüyor'
+
+    # One choice in the panel: the program, the file type and that kind's own settings.
+    $kind = Panel-Post '/panel/api/exam-type' '{"type": "python"}'
+    Check ($kind -match '"type":\s*"python"') "sınav türü tek istekle Python sınavı oldu ($kind)"
+    Check ([bool](Wait-AgentText 'Visual Studio Code''u açın' 20)) 'bekleyen öğrencinin ekranı kendiliğinden Visual Studio Code''u söylüyor'
+    Check (-not (Agent-Texts | Where-Object { $_ -match 'Packet Tracer' })) 'Python sınavında öğrencinin ekranında Packet Tracer geçmiyor'
+    Check-PlainTexts 'Python sınavı bekleme ekranı'
+    Shot 'python-bekleme'
+    $kindState = Get-Snapshot
+    Check ($kindState -and $kindState.exam.type -eq 'python') 'panel durumunda sınav türü Python'
+    $kindSettings = Curl-Text @('-m', '10', "$base/panel/api/settings") | ConvertFrom-Json
+    Check ($kindSettings.exam_type -eq 'python' -and @($kindSettings.values.programs).Count -eq 0) 'Python sınavı kendi ayarlarıyla geliyor (ağ sınavının programları taşınmıyor)'
+
+    $pythonFolder = Join-Path $OutDir 'Python Sınavı'
+    Panel-Post '/panel/api/exam-folder' (@{ path = $pythonFolder } | ConvertTo-Json -Compress) | Out-Null
+    $wrongKind = Curl-Text @('-m', '10', '-H', 'X-Panel: 1', '-F', "file=@$exam", "$base/panel/api/exam-file")
+    Check ($wrongKind -match '"error"' -and -not (Get-Snapshot).exam.file) 'Python sınavına .pka dosyası yüklenemiyor'
+    $pyExam = Join-Path $OutDir 'soru.py'
+    [IO.File]::WriteAllText($pyExam, "def topla(a, b):`n    # TODO`n    pass`n", (New-Object Text.UTF8Encoding($false)))
+    $pyUpload = Curl-Text @('-m', '10', '-H', 'X-Panel: 1', '-F', "file=@$pyExam", "$base/panel/api/exam-file")
+    Check ($pyUpload -match 'sha256') '.py sınav dosyası yüklendi'
+    $pyStart = Panel-Post '/panel/api/start' (@{ record = $false } | ConvertTo-Json -Compress)
+    Check ($pyStart -match 'RUNNING') "Python sınavı başladı ($pyStart)"
+    Check ([bool](Wait-AgentText '^Sınav sürüyor$' 40)) 'öğrenci Python sınavında'
+
+    # The file is saved under this exam's extension: the name is typed without one.
+    $py = Join-Path $studentFolder 'cozumum.py'
+    Click-Agent '^Sınav dosyasını indir$'
+    Pick-File (Join-Path $studentFolder 'cozumum') 'python-kayit-yeri'
+    Check ([bool](Wait-Until { Test-Path $py } 15)) 'sınav dosyası .py uzantısıyla kaydedildi (uzantı yazılmadan)'
+    if (Test-Path $py) { Check ((Get-FileHash $py).Hash -eq (Get-FileHash $pyExam).Hash) 'indirilen .py dosyası yüklenenle aynı' }
+    Check ([bool](Wait-AgentText 'VS Code''da Ctrl\+S ile kaydedin' 10)) 'panel, kaydedilecek programı adıyla söylüyor (VS Code)'
+    Start-Sleep -Seconds 1
+    Shot 'python-yan-panel'
+
+    # A Packet Tracer file cannot be handed in in a Python exam.
+    Click-Agent '^Teslim et$'
+    Pick-File $pka
+    $notPython = Wait-AgentText 'bu sınavın dosya türünde değil\. Yalnızca \.py ya da \.ipynb uzantılı' 10
+    Check ([bool]$notPython) 'Python sınavında .pka dosyası teslim edilemiyor; hangi dosyaların kabul edildiği yazıyor'
+    Start-Sleep -Milliseconds 500
+    Shot 'python-teslim-reddedildi'
+    Click-Agent '^Tamam$'
+    Start-Sleep -Seconds 1
+
+    [IO.File]::AppendAllText($py, "`nprint(topla(2, 3))  # $sixth`n")     # "Ctrl+S"
+    $pyHash = (Get-FileHash $py -Algorithm SHA256).Hash.ToLowerInvariant()
+    Click-Agent '^Teslim et$'
+    Pick-File $py
+    Check ([bool](Wait-AgentText '^Teslim edilsin mi\?$' 10)) 'Python dosyası için onay penceresi'
+    Check (((Agent-Texts) -join "`n") -match 'Dosya: cozumum\.py') 'onayda seçilen .py dosyasının adı gösteriliyor'
+    Click-Agent '^Evet, teslim et$'
+    Check ([bool](Wait-AgentText 'Teslim alındı' 20)) 'Python dosyası teslim alındı'
+    Click-Agent '^Kapat'
+    Check ($script:agent.WaitForExit(20000)) 'ajan teslimden sonra kapandı'
+    $pySubmitted = Join-Path (Join-Path $pythonFolder 'Teslimler') "${sixth}_PitonOgrenci.py"
+    Check (Test-Path $pySubmitted) "teslim, öğrencinin adıyla ve .py uzantısıyla kaydedildi (${sixth}_PitonOgrenci.py)"
+    if (Test-Path $pySubmitted) {
+        Check ((Get-FileHash $pySubmitted -Algorithm SHA256).Hash.ToLowerInvariant() -eq $pyHash) 'klasördeki .py dosyası öğrencinin kaydettiğiyle birebir aynı'
+    }
+    Check ((Get-Student $sixth).status -eq 'done') 'panelde Python sınavını teslim eden öğrenci gri'
+    Check (-not (Get-Events $sixth | Where-Object { $_.type -in @('suspicious_size', 'unchanged_submission', 'stale_submission') })) 'büyüyen .py dosyası için dosya uyarısı yok'
+    $pyEnd = Panel-Post '/panel/api/end'
+    Check ($pyEnd -match 'ENDED') 'Python sınavı bitirildi'
+
     # ------------------------------------- new exam without recording; closing the system
     Step 'Yeni sınav: ekran kaydı seçilmeden'
     Dump-Events
     $reset = Panel-Post '/panel/api/reset'
     Check ($reset -match 'WAITING') 'yeni sınav hazırlandı'
+    # The kind stays as it was chosen until another one is chosen.
+    Check ((Get-Snapshot).exam.type -eq 'python') 'yeni sınav hazırlanınca seçili sınav türü korunuyor'
+    $backToNetwork = Panel-Post '/panel/api/exam-type' '{"type": "cisco"}'
+    Check ($backToNetwork -match '"type":\s*"cisco"') "sınav türü yeniden ağ sınavı ($backToNetwork)"
     Check (Test-Path $lateFile) 'yeni sınav hazırlanınca önceki sınavın dosyaları yerinde duruyor'
     $secondFolder = Join-Path $OutDir 'İkinci Sınav'
     Panel-Post '/panel/api/exam-folder' (@{ path = $secondFolder } | ConvertTo-Json -Compress) | Out-Null
